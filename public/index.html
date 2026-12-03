@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Mini App التعدين والمهام</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://unpkg.com/@tonconnect/ui@latest/dist/tonconnect-ui.min.js"></script>
+  <style>
+    :root {
+      --bg: #0b1120;
+      --card: #131c31;
+      --accent: #0098ea;
+      --accent-2: #22c55e;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding: 16px 16px 84px; }
+    .header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+    .balance-card { background: linear-gradient(135deg, #162447, #0f172a); border: 1px solid #1e293b; border-radius: 16px; padding: 20px; text-align: center; margin-bottom: 16px; }
+    .balance-val { font-size: 32px; font-weight: 800; color: #38bdf8; margin: 6px 0; }
+    .mine-btn { width: 100%; padding: 16px; font-size: 18px; font-weight: 700; border: none; border-radius: 14px; background: var(--accent); color: white; cursor: pointer; }
+    .mine-btn:disabled { background: #334155; color: var(--muted); cursor: not-allowed; }
+    .section { display: none; }
+    .section.active { display: block; }
+    .task-card { background: var(--card); border: 1px solid #1e293b; border-radius: 12px; padding: 14px; margin-bottom: 10px; display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+    .task-btn { background: var(--accent-2); color: #052e16; border: none; padding: 8px 14px; border-radius: 10px; font-weight: 700; cursor: pointer; }
+    .task-btn:disabled { background: #1e293b; color: var(--muted); }
+    .nav { position: fixed; bottom: 0; left: 0; right: 0; background: #0f172a; border-top: 1px solid #1e293b; display: flex; justify-content: space-around; padding: 10px 0; }
+    .nav button { background: none; border: none; color: var(--muted); font-size: 14px; font-weight: 600; cursor: pointer; }
+    .nav button.active { color: #38bdf8; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <strong id="tokenTitle">TempCoin</strong>
+    <div id="ton-connect"></div>
+  </div>
+
+  <div id="tab-mine" class="section active">
+    <div class="balance-card">
+      <div style="color: var(--muted); font-size: 14px;">رصيدك الحالي</div>
+      <div class="balance-val" id="balanceDisplay">0 TEMP</div>
+      <div style="color: var(--muted); font-size: 13px;" id="mineStatus">جاهز للتعدين</div>
+    </div>
+    <button class="mine-btn" id="mineBtn" onclick="claimMine()">⛏️ اجمع مكافأة التعدين</button>
+  </div>
+
+  <div id="tab-tasks" class="section">
+    <h3>المهام اليومية والاجتماعية</h3>
+    <div id="tasksList">جاري التحميل...</div>
+  </div>
+
+  <div id="tab-friends" class="section">
+    <div class="balance-card">
+      <div>عدد الأصدقاء المدعوين</div>
+      <div class="balance-val" id="refCount">0</div>
+      <p style="color: var(--muted); font-size: 13px;">شارك رابطك من البوت عبر زر "رابط الإحالة" لكسب نقاط إضافية.</p>
+    </div>
+  </div>
+
+  <div class="nav">
+    <button class="active" onclick="switchTab('mine', this)">⛏️ التعدين</button>
+    <button onclick="switchTab('tasks', this)">✅ المهام</button>
+    <button onclick="switchTab('friends', this)">👥 الأصدقاء</button>
+  </div>
+
+  <script>
+    const tg = window.Telegram.WebApp;
+    tg.expand();
+    const initData = tg.initData || "";
+    let state = null;
+    let countdownTimer = null;
+
+    async function api(path, options = {}) {
+      const res = await fetch(path, {
+        ...options,
+        headers: {
+          "Content-Type": "application/json",
+          "x-telegram-init-data": initData,
+          ...(options.headers || {}),
+        },
+      });
+      return res.json();
+    }
+
+    function switchTab(name, el) {
+      document.querySelectorAll(".section").forEach((s) => s.classList.remove("active"));
+      document.querySelectorAll(".nav button").forEach((b) => b.classList.remove("active"));
+      document.getElementById("tab-" + name).classList.add("active");
+      el.classList.add("active");
+      if (name === "tasks") loadTasks();
+    }
+
+    function updateCountdown(seconds) {
+      clearInterval(countdownTimer);
+      const btn = document.getElementById("mineBtn");
+      const status = document.getElementById("mineStatus");
+      if (seconds <= 0) {
+        btn.disabled = false;
+        status.textContent = "جاهز للتعدين الآن!";
+        return;
+      }
+      btn.disabled = true;
+      let rem = seconds;
+      const tick = () => {
+        if (rem <= 0) {
+          clearInterval(countdownTimer);
+          btn.disabled = false;
+          status.textContent = "جاهز للتعدين الآن!";
+          return;
+        }
+        const m = Math.floor(rem / 60);
+        const s = rem % 60;
+        status.textContent = `التعدين التالي متاح خلال ${m}د ${s}ث`;
+        rem--;
+      };
+      tick();
+      countdownTimer = setInterval(tick, 1000);
+    }
+
+    async function loadProfile() {
+      const data = await api("/api/me");
+      if (data.error) return;
+      state = data;
+      document.getElementById("tokenTitle").textContent = `${data.tokenName} (${data.tokenSymbol})`;
+      document.getElementById("balanceDisplay").textContent = `${data.user.balance} ${data.tokenSymbol}`;
+      document.getElementById("refCount").textContent = data.user.referrals;
+      updateCountdown(data.user.secondsUntilNextMine);
+    }
+
+    async function claimMine() {
+      const res = await api("/api/mine", { method: "POST" });
+      if (res.balance !== undefined) {
+        document.getElementById("balanceDisplay").textContent = `${res.balance} ${state.tokenSymbol}`;
+        updateCountdown(res.secondsUntilNextMine);
+        tg.HapticFeedback?.notificationOccurred("success");
+      }
+    }
+
+    async function loadTasks() {
+      const data = await api("/api/tasks");
+      const container = document.getElementById("tasksList");
+      container.innerHTML = "";
+      (data.tasks || []).forEach((t) => {
+        const div = document.createElement("div");
+        div.className = "task-card";
+        div.innerHTML = `
+          <div>
+            <strong>${t.title}</strong>
+            <div style="color: var(--muted); font-size: 12px;">${t.description} (+${t.reward})</div>
+          </div>
+          <button class="task-btn" ${t.completed ? "disabled" : ""} onclick="claimTask('${t.id}', '${t.url || ""}')">
+            ${t.completed ? "تم" : "استلام"}
+          </button>
+        `;
+        container.appendChild(div);
+      });
+    }
+
+    async function claimTask(id, url) {
+      if (url) window.open(url, "_blank");
+      const res = await api(`/api/tasks/${id}/claim`, { method: "POST" });
+      if (res.claimed) {
+        await loadProfile();
+        await loadTasks();
+      }
+    }
+
+    // ربط محفظة TON عبر TON Connect
+    const tonConnectUI = new TON_CONNECT_UI.TonConnectUI({
+      manifestUrl: window.location.origin + "/tonconnect-manifest.json",
+      buttonRootId: "ton-connect",
+    });
+
+    tonConnectUI.onStatusChange(async (wallet) => {
+      if (wallet?.account?.address) {
+        await api("/api/wallet", {
+          method: "POST",
+          body: JSON.stringify({ address: wallet.account.address }),
+        });
+      }
+    });
+
+    loadProfile();
+  </script>
+</body>
+</html>
