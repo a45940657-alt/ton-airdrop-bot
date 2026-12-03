@@ -2,12 +2,20 @@ import { Bot, InlineKeyboard } from "grammy";
 import { config } from "./config";
 import db from "./db";
 
+function escapeHtml(text: string) {
+  return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
 export function createBot() {
   if (!config.botToken) {
     throw new Error("BOT_TOKEN is missing in .env");
   }
 
   const bot = new Bot(config.botToken);
+
+  bot.catch((err) => {
+    console.error("Bot handler error:", err);
+  });
 
   bot.command("start", async (ctx) => {
     const user = ctx.from;
@@ -52,10 +60,11 @@ export function createBot() {
       .text("💰 رصيدي", "my_balance")
       .text("👥 رابط الإحالة", "my_ref");
 
+    const safeName = escapeHtml(user.first_name || "مستخدم");
     await ctx.reply(
-      `أهلاً بك يا ${user.first_name} في بوت **${config.tokenName} (${config.tokenSymbol})**!\n\n` +
+      `أهلاً بك يا ${safeName} في بوت <b>${escapeHtml(config.tokenName)} (${escapeHtml(config.tokenSymbol)})</b>!\n\n` +
         `⛏️ ابدأ التعدين اليومي، أنجز المهام، وادعُ أصدقاءك لجمع المزيد من النقاط قبل الإطلاق على شبكة TON.`,
-      { parse_mode: "Markdown", reply_markup: keyboard }
+      { parse_mode: "HTML", reply_markup: keyboard }
     );
   });
 
@@ -65,11 +74,14 @@ export function createBot() {
       .get(ctx.from.id) as { balance: number; ton_wallet: string | null } | undefined;
 
     const balance = row?.balance ?? 0;
-    const walletText = row?.ton_wallet ? `\n🔗 المحفظة: \`${row.ton_wallet}\`` : "\n⚠️ لم يتم ربط محفظة TON بعد.";
+    const walletText = row?.ton_wallet
+      ? `\n🔗 المحفظة: <code>${escapeHtml(row.ton_wallet)}</code>`
+      : "\n⚠️ لم يتم ربط محفظة TON بعد.";
     await ctx.answerCallbackQuery();
-    await ctx.reply(`💰 رصيدك الحالي: **${balance} ${config.tokenSymbol}**${walletText}`, {
-      parse_mode: "Markdown",
-    });
+    await ctx.reply(
+      `💰 رصيدك الحالي: <b>${balance} ${escapeHtml(config.tokenSymbol)}</b>${walletText}`,
+      { parse_mode: "HTML" }
+    );
   });
 
   bot.callbackQuery("my_ref", async (ctx) => {
@@ -81,10 +93,10 @@ export function createBot() {
 
     await ctx.answerCallbackQuery();
     await ctx.reply(
-      `👥 عدد أصدقائك المدعوين: **${countRow.total}**\n` +
-        `🎁 تحصل على **${config.referralBonusInviter} ${config.tokenSymbol}** لكل صديق!\n\n` +
-        `رابط الإحالة الخاص بك:\n\`${link}\``,
-      { parse_mode: "Markdown" }
+      `👥 عدد أصدقائك المدعوين: <b>${countRow.total}</b>\n` +
+        `🎁 تحصل على <b>${config.referralBonusInviter} ${escapeHtml(config.tokenSymbol)}</b> لكل صديق!\n\n` +
+        `رابط الإحالة الخاص بك:\n<code>${link}</code>`,
+      { parse_mode: "HTML" }
     );
   });
 
