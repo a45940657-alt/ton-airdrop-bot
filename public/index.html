@@ -12,7 +12,6 @@
       --card: #131c31;
       --border: #1e293b;
       --primary: #0098ea;
-      --primary-hover: #0082c8;
       --success: #10b981;
       --danger: #ef4444;
       --text: #f8fafc;
@@ -88,6 +87,22 @@
       background: rgba(16, 185, 129, 0.15); color: var(--success);
     }
 
+    .stats-grid {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;
+    }
+    .stat-box {
+      background: #0f172a; border: 1px solid var(--border);
+      border-radius: 12px; padding: 12px; text-align: center;
+    }
+    .stat-val { font-size: 22px; font-weight: 800; color: #fbbf24; }
+    .stat-lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .ref-link-box {
+      background: #0f172a; border: 1px solid var(--border);
+      border-radius: 10px; padding: 10px; font-size: 12px;
+      color: var(--primary); word-break: break-all; direction: ltr; text-align: left;
+      margin: 10px 0;
+    }
+
     .toast {
       position: fixed; top: 14px; left: 16px; right: 16px;
       padding: 12px 14px; border-radius: 12px; font-size: 13px; font-weight: 600;
@@ -100,11 +115,11 @@
     .nav {
       position: fixed; bottom: 0; left: 0; right: 0;
       background: #0f172a; border-top: 1px solid var(--border);
-      display: flex; justify-content: space-around; padding: 8px 6px;
+      display: flex; justify-content: space-around; padding: 8px 4px;
     }
     .nav button {
       background: none; border: none; color: var(--muted);
-      font-size: 13px; font-weight: 600; padding: 6px 12px; cursor: pointer;
+      font-size: 12px; font-weight: 600; padding: 6px 8px; cursor: pointer;
     }
     .nav button.active { color: var(--primary); }
   </style>
@@ -136,22 +151,49 @@
     </div>
   </div>
 
-  <!-- تبويب المحفظة والإحالات -->
+  <!-- تبويب الإحالات -->
+  <div id="tab-ref" class="section">
+    <div class="card">
+      <div style="font-weight: 700; font-size: 16px; margin-bottom: 12px;">🎁 ادعُ أصدقاءك واكسب المكافآت</div>
+      <div class="stats-grid">
+        <div class="stat-box">
+          <div id="refCountVal" class="stat-val">0</div>
+          <div class="stat-lbl">عدد الإحالات</div>
+        </div>
+        <div class="stat-box">
+          <div id="refBonusVal" class="stat-val">+0</div>
+          <div class="stat-lbl">مكافأة كل إحالة</div>
+        </div>
+      </div>
+      <div id="refTotalEarned" style="font-size: 13px; color: var(--muted); text-align: center; margin-bottom: 8px;">
+        إجمالي أرباح الإحالات: 0
+      </div>
+      <div id="refInviteeNote" style="font-size: 12px; color: var(--success); text-align: center;"></div>
+    </div>
+
+    <div class="card">
+      <div style="font-weight: 700; margin-bottom: 6px;">🔗 رابط الإحالة الخاص بك</div>
+      <div id="refLinkBox" class="ref-link-box">جاري التحميل...</div>
+      <div class="task-actions">
+        <button class="btn btn-outline" onclick="copyRefLink()">📋 نسخ الرابط</button>
+        <button class="btn" onclick="shareRefLink()">📤 مشاركة</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- تبويب المحفظة -->
   <div id="tab-wallet" class="section">
     <div class="card">
       <div style="font-weight: 700; margin-bottom: 10px;">👛 ربط محفظة TON</div>
       <div id="ton-connect"></div>
       <div id="walletAddr" style="margin-top: 10px; font-size: 12px; color: var(--muted); word-break: break-all;"></div>
     </div>
-    <div class="card">
-      <div style="font-weight: 700; margin-bottom: 6px;">👥 الإحالات</div>
-      <div id="refText" style="font-size: 14px; color: var(--muted);">عدد المدعوين: 0</div>
-    </div>
   </div>
 
   <div class="nav">
     <button class="active" onclick="switchTab('mine', this)">⛏️ التعدين</button>
     <button onclick="switchTab('tasks', this)">✅ المهام</button>
+    <button onclick="switchTab('ref', this)">👥 الإحالات</button>
     <button onclick="switchTab('wallet', this)">👛 المحفظة</button>
   </div>
 
@@ -160,7 +202,7 @@
     if (tg) { tg.ready(); tg.expand(); }
 
     const initData = tg?.initData || "";
-    let state = { symbol: "TEMP", secondsLeft: 0, canMine: false };
+    let state = { symbol: "TEMP", secondsLeft: 0, canMine: false, refLink: "" };
     let mineTimer = null;
 
     function showToast(msg, type = "ok") {
@@ -221,7 +263,24 @@
         document.getElementById("balanceText").textContent = `${data.user.balance} ${data.tokenSymbol}`;
         document.getElementById("welcomeText").textContent = `أهلاً بك يا ${data.user.firstName}`;
         document.getElementById("mineInfo").textContent = `مكافأة الدورة: ${data.miningReward} ${data.tokenSymbol}`;
-        document.getElementById("refText").textContent = `عدد المدعوين: ${data.user.referrals}`;
+
+        const inviterBonus = data.referralBonusInviter || 0;
+        const inviteeBonus = data.referralBonusInvitee || 0;
+        const refs = data.user.referrals || 0;
+        document.getElementById("refCountVal").textContent = refs;
+        document.getElementById("refBonusVal").textContent = `+${inviterBonus} ${data.tokenSymbol}`;
+        document.getElementById("refTotalEarned").textContent = `إجمالي أرباح الإحالات: ${refs * inviterBonus} ${data.tokenSymbol}`;
+        if (inviteeBonus > 0) {
+          document.getElementById("refInviteeNote").textContent = `كما يحصل صديقك على +${inviteeBonus} ${data.tokenSymbol} عند التسجيل!`;
+        }
+
+        if (data.botUsername) {
+          state.refLink = `https://t.me/${data.botUsername}?start=ref_${data.user.id}`;
+          document.getElementById("refLinkBox").textContent = state.refLink;
+        } else {
+          document.getElementById("refLinkBox").textContent = "تعذّر جلب رابط الإحالة حالياً";
+        }
+
         if (data.user.tonWallet) {
           document.getElementById("walletAddr").textContent = `المحفظة المحفوظة: ${data.user.tonWallet}`;
         }
@@ -237,6 +296,27 @@
         }, 1000);
       } catch (e) {
         showToast(e.message, "error");
+      }
+    }
+
+    async function copyRefLink() {
+      if (!state.refLink) return;
+      try {
+        await navigator.clipboard.writeText(state.refLink);
+        showToast("✅ تم نسخ رابط الإحالة!", "ok");
+      } catch {
+        showToast("انسخ الرابط يدوياً من المربع أعلاه.", "error");
+      }
+    }
+
+    function shareRefLink() {
+      if (!state.refLink) return;
+      const text = encodeURIComponent(`انضم معي واجمع عملات ${state.symbol} مجاناً!`);
+      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(state.refLink)}&text=${text}`;
+      if (tg?.openTelegramLink) {
+        tg.openTelegramLink(shareUrl);
+      } else {
+        window.open(shareUrl, "_blank");
       }
     }
 
@@ -357,4 +437,4 @@
     loadTasks();
   </script>
 </body>
-  </html>
+            </html>
