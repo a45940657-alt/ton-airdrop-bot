@@ -16,6 +16,20 @@ function getChannelUsername(): string {
   return (process.env.TELEGRAM_CHANNEL_USERNAME || "").trim().replace(/^@/, "");
 }
 
+function extractTaskChannel(task: any): string {
+  if (task.channel_username) {
+    return String(task.channel_username).trim().replace(/^@/, "");
+  }
+  if (task.url) {
+    const match = String(task.url).match(/t\.me\/([a-zA-Z0-9_]+)/i);
+    if (match) return match[1];
+  }
+  if (task.id === "join_channel") {
+    return getChannelUsername();
+  }
+  return "";
+}
+
 function verifyTelegramInitData(initData: string, botToken: string) {
   const params = new URLSearchParams(initData);
   const hash = params.get("hash");
@@ -59,6 +73,13 @@ async function isUserInChannel(userId: number, channelUsername: string): Promise
 }
 
 export function createServer() {
+  try {
+    db.exec("ALTER TABLE tasks ADD COLUMN verify_telegram INTEGER DEFAULT 0");
+  } catch {}
+  try {
+    db.exec("ALTER TABLE tasks ADD COLUMN channel_username TEXT");
+  } catch {}
+
   const app = express();
   app.use(express.json());
   app.use(express.static(path.join(process.cwd(), "public")));
@@ -137,7 +158,7 @@ export function createServer() {
   app.get("/api/tasks", (req, res) => {
     const uid = req.telegramUser!.id;
     const today = new Date().toISOString().slice(0, 10);
-    const channelUsername = getChannelUsername();
+    const fallbackChannel = getChannelUsername();
     const tasks = db.prepare("SELECT * FROM tasks").all() as any[];
 
     const result = tasks.map((t) => {
@@ -149,11 +170,15 @@ export function createServer() {
         .get(uid, t.id, dayKey);
 
       const url =
-        t.id === "join_channel" && channelUsername
-          ? `https://t.me/${channelUsername}`
+        t.id === "join_channel" && fallbackChannel
+          ? `https://t.me/${fallbackChannel}`
           : t.url;
 
-      return { ...t, url, completed: Boolean(done) };
+      const verifyTelegram = Boolean(
+        t.verify_telegram || (t.id === "join_channel" && fallbackChannel)
+      );
+
+      return { ...t, url, verify_telegram: verifyTelegram, completed: Boolean(done) };
     });
 
     res.json({ tasks: result });
@@ -167,13 +192,20 @@ export function createServer() {
 
     if (!task) return res.status(404).json({ error: "Task not found" });
 
-    const channelUsername = getChannelUsername();
-    if (task.id === "join_channel" && channelUsername) {
-      const joined = await isUserInChannel(uid, channelUsername);
-      if (!joined) {
-        return res.status(400).json({
-          error: "يرجى الانضمام إلى القناة أولاً ثم الضغط على استلام مرة أخرى.",
-        });
+    const fallbackChannel = getChannelUsername();
+    const needsTelegramCheck = Boolean(
+      task.verify_telegram || (task.id === "join_channel" && fallbackChannel)
+    );
+
+    if (needsTelegramCheck) {
+      const targetChannel = extractTaskChannel(task);
+      if (targetChannel) {
+        const joined = await isUserInChannel(uid, targetChannel);
+        if (!joined) {
+          return res.status(400).json({
+            error: "يرجى الانضمام إلى القناة أو المجموعة أولاً ثم الضغط على تحقق واستلام.",
+          });
+        }
       }
     }
 
@@ -218,4 +250,4 @@ export function createServer() {
   });
 
   return app;
-}
+    }
