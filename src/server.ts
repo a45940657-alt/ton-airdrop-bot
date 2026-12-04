@@ -12,6 +12,10 @@ declare global {
   }
 }
 
+function getChannelUsername(): string {
+  return (process.env.TELEGRAM_CHANNEL_USERNAME || "").trim().replace(/^@/, "");
+}
+
 function verifyTelegramInitData(initData: string, botToken: string) {
   const params = new URLSearchParams(initData);
   const hash = params.get("hash");
@@ -38,12 +42,27 @@ function verifyTelegramInitData(initData: string, botToken: string) {
   return userJson ? JSON.parse(userJson) : null;
 }
 
+async function isUserInChannel(userId: number, channelUsername: string): Promise<boolean> {
+  if (!channelUsername) return true;
+  const url = `https://api.telegram.org/bot${config.botToken}/getChatMember?chat_id=${encodeURIComponent("@" + channelUsername)}&user_id=${userId}`;
+  try {
+    const resp = await fetch(url);
+    const data = (await resp.json()) as {
+      ok: boolean;
+      result?: { status?: string };
+    };
+    if (!data.ok || !data.result?.status) return false;
+    return ["member", "administrator", "creator"].includes(data.result.status);
+  } catch {
+    return false;
+  }
+}
+
 export function createServer() {
   const app = express();
   app.use(express.json());
   app.use(express.static(path.join(process.cwd(), "public")));
 
-  // التحقق من هوية مستخدم تيليغرام لكل طلب API
   app.use("/api", (req, res, next) => {
     const initData = req.header("x-telegram-init-data") || "";
     const user = verifyTelegramInitData(initData, config.botToken);
@@ -118,6 +137,7 @@ export function createServer() {
   app.get("/api/tasks", (req, res) => {
     const uid = req.telegramUser!.id;
     const today = new Date().toISOString().slice(0, 10);
+    const channelUsername = getChannelUsername();
     const tasks = db.prepare("SELECT * FROM tasks").all() as any[];
 
     const result = tasks.map((t) => {
@@ -127,19 +147,35 @@ export function createServer() {
           "SELECT 1 FROM user_tasks WHERE telegram_id = ? AND task_id = ? AND day_key = ?"
         )
         .get(uid, t.id, dayKey);
-      return { ...t, completed: Boolean(done) };
+
+      const url =
+        t.id === "join_channel" && channelUsername
+          ? `https://t.me/${channelUsername}`
+          : t.url;
+
+      return { ...t, url, completed: Boolean(done) };
     });
 
     res.json({ tasks: result });
   });
 
-  app.post("/api/tasks/:id/claim", (req, res) => {
+  app.post("/api/tasks/:id/claim", async (req, res) => {
     const uid = req.telegramUser!.id;
     const task = db
       .prepare("SELECT * FROM tasks WHERE id = ?")
       .get(req.params.id) as any;
 
     if (!task) return res.status(404).json({ error: "Task not found" });
+
+    const channelUsername = getChannelUsername();
+    if (task.id === "join_channel" && channelUsername) {
+      const joined = await isUserInChannel(uid, channelUsername);
+      if (!joined) {
+        return res.status(400).json({
+          error: "يرجى الانضمام إلى القناة أولاً ثم الضغط على استلام مرة أخرى.",
+        });
+      }
+    }
 
     const today = new Date().toISOString().slice(0, 10);
     const dayKey = task.type === "daily" ? today : "once";
