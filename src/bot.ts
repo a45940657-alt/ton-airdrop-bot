@@ -6,14 +6,9 @@ function escapeHtml(text: string) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
-function isAdmin(userId?: number): boolean {
+function isAdmin(userId?: number) {
   const adminId = Number(process.env.ADMIN_TELEGRAM_ID || 0);
   return Boolean(adminId && userId === adminId);
-}
-
-function parseChannelFromUrl(url: string): string | null {
-  const match = url.match(/t\.me\/([a-zA-Z0-9_]+)/i);
-  return match ? match[1] : null;
 }
 
 export function createBot() {
@@ -25,114 +20,6 @@ export function createBot() {
 
   bot.catch((err) => {
     console.error("Bot handler error:", err);
-  });
-
-  bot.command("myid", async (ctx) => {
-    if (!ctx.from) return;
-    await ctx.reply(`معرّف حسابك (Telegram ID):\n<code>${ctx.from.id}</code>`, {
-      parse_mode: "HTML",
-    });
-  });
-
-  bot.command("addtask", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return;
-
-    const raw = ctx.match?.trim();
-    if (!raw) {
-      await ctx.reply(
-        `📝 <b>طريقة إضافة مهمة جديدة:</b>\n` +
-          `أرسل الأمر بهذا الشكل (افصل بين الخانات بعلامة <code>|</code>):\n\n` +
-          `<code>/addtask العنوان | المكافأة | النوع | الرابط | تحقق</code>\n\n` +
-          `• <b>النوع:</b> <code>once</code> (مرة واحدة) أو <code>daily</code> (يومي)\n` +
-          `• <b>تحقق:</b> <code>yes</code> (لقنوات/مجموعات تيليجرام) أو <code>no</code> (للمواقع ويوتيوب وإكس)\n\n` +
-          `<b>مثال قناة تيليجرام:</b>\n` +
-          `<code>/addtask انضم لقناتنا | 500 | once | https://t.me/my_channel | yes</code>\n\n` +
-          `<b>مثال رابط خارجي:</b>\n` +
-          `<code>/addtask تابعنا على إكس | 300 | once | https://x.com/my_page | no</code>`,
-        { parse_mode: "HTML" }
-      );
-      return;
-    }
-
-    const parts = raw.split("|").map((p) => p.trim());
-    if (parts.length < 4) {
-      await ctx.reply("⚠️ الصيغة ناقصة. أرسل <code>/addtask</code> بدون نص لرؤية المثال.", {
-        parse_mode: "HTML",
-      });
-      return;
-    }
-
-    const title = parts[0];
-    const reward = Number(parts[1]);
-    const type = parts[2] === "daily" ? "daily" : "once";
-    const url = parts[3];
-    const verifyFlag = ["yes", "نعم", "1", "true"].includes((parts[4] || "").toLowerCase())
-      ? 1
-      : 0;
-    const channelUsername = verifyFlag ? parseChannelFromUrl(url) : null;
-
-    if (!title || Number.isNaN(reward) || reward <= 0) {
-      await ctx.reply("⚠️ تأكد من كتابة العنوان والمكافأة كرقم صحيح.");
-      return;
-    }
-
-    const id = `task_${Date.now()}`;
-    db.prepare(
-      `INSERT INTO tasks (id, title, reward, type, url, verify_telegram, channel_username)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).run(id, title, reward, type, url, verifyFlag, channelUsername);
-
-    await ctx.reply(
-      `✅ <b>تمت إضافة المهمة بنجاح!</b>\n` +
-        `• المعرّف: <code>${id}</code>\n` +
-        `• العنوان: ${escapeHtml(title)}\n` +
-        `• المكافأة: <b>${reward} ${escapeHtml(config.tokenSymbol)}</b>\n` +
-        `• التحقق التلقائي من تيليجرام: ${verifyFlag ? "مفعّل ✅" : "غير مفعّل"}`,
-      { parse_mode: "HTML" }
-    );
-  });
-
-  bot.command("listtasks", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return;
-    const tasks = db
-      .prepare("SELECT id, title, reward, type, verify_telegram FROM tasks")
-      .all() as any[];
-
-    if (!tasks.length) {
-      await ctx.reply("لا توجد مهام حالياً.");
-      return;
-    }
-
-    const lines = tasks.map(
-      (t) =>
-        `• <b>${escapeHtml(t.title)}</b> (${t.reward} ${escapeHtml(config.tokenSymbol)})\n` +
-        `  المعرّف: <code>${escapeHtml(t.id)}</code> | النوع: ${t.type} | تحقق تيليجرام: ${t.verify_telegram ? "✅" : "❌"}`
-    );
-    await ctx.reply(`📋 <b>قائمة المهام:</b>\n\n${lines.join("\n\n")}`, {
-      parse_mode: "HTML",
-    });
-  });
-
-  bot.command("deltask", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) return;
-    const id = ctx.match?.trim();
-    if (!id) {
-      await ctx.reply("أرسل معرّف المهمة للحذف، مثال:\n<code>/deltask task_123456</code>", {
-        parse_mode: "HTML",
-      });
-      return;
-    }
-
-    const info = db.prepare("DELETE FROM tasks WHERE id = ?").run(id);
-    db.prepare("DELETE FROM user_tasks WHERE task_id = ?").run(id);
-
-    if (info.changes === 0) {
-      await ctx.reply("⚠️ لم يتم العثور على مهمة بهذا المعرّف.");
-      return;
-    }
-    await ctx.reply(`🗑️ تم حذف المهمة <code>${escapeHtml(id)}</code> بنجاح.`, {
-      parse_mode: "HTML",
-    });
   });
 
   bot.command("start", async (ctx) => {
@@ -218,5 +105,109 @@ export function createBot() {
     );
   });
 
+  bot.command("myid", async (ctx) => {
+    await ctx.reply(`🆔 معرّفك هو: <code>${ctx.from?.id}</code>`, {
+      parse_mode: "HTML",
+    });
+  });
+
+  bot.command("addtask", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) {
+      return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
+    }
+
+    const raw = ctx.match?.trim();
+    if (!raw) {
+      return ctx.reply(
+        `📝 <b>طريقة إضافة مهمة جديدة:</b>\n` +
+          `أرسل الأمر بهذا الشكل (افصل بين الخانات بعلامة <code>|</code>):\n\n` +
+          `<code>/addtask العنوان | المكافأة | النوع | الرابط | تحقق</code>\n\n` +
+          `• <b>النوع:</b> <code>once</code> (مرة واحدة) أو <code>daily</code> (يومي)\n` +
+          `• <b>تحقق:</b> <code>yes</code> (لقنوات/مجموعات تيليجرام) أو <code>no</code> (للمواقع ويوتيوب وإكس)`,
+        { parse_mode: "HTML" }
+      );
+    }
+
+    const parts = raw.split("|").map((s) => s.trim());
+    const [title, rewardStr, typeRaw, urlRaw, verifyRaw] = parts;
+    const reward = Number(rewardStr);
+
+    if (!title || !Number.isInteger(reward) || reward <= 0) {
+      return ctx.reply("⚠️ تأكد من كتابة العنوان والمكافأة كرقم صحيح.");
+    }
+
+    const type = typeRaw === "daily" ? "daily" : "once";
+    const url = urlRaw || "";
+    const verify = verifyRaw?.toLowerCase() === "yes" ? 1 : 0;
+    const id = `task_${Date.now()}`;
+
+    db.prepare(
+      `INSERT INTO tasks (id, title, description, reward, type, url, verify_telegram)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).run(id, title, "", reward, type, url, verify);
+
+    await ctx.reply(
+      `✅ <b>تمت إضافة المهمة بنجاح!</b>\n\n` +
+        `🆔 المعرّف: <code>${id}</code>\n` +
+        `📌 العنوان: ${escapeHtml(title)}\n` +
+        `🎁 المكافأة: <b>${reward} ${escapeHtml(config.tokenSymbol)}</b>\n` +
+        `🔁 النوع: <code>${type}</code>\n` +
+        `✔️ تحقق تيليجرام: <b>${verify ? "نعم" : "لا"}</b>`,
+      { parse_mode: "HTML" }
+    );
+  });
+
+  bot.command("listtasks", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) {
+      return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
+    }
+
+    const tasks = db
+      .prepare("SELECT id, title, reward, type, verify_telegram FROM tasks")
+      .all() as Array<{
+      id: string;
+      title: string;
+      reward: number;
+      type: string;
+      verify_telegram: number;
+    }>;
+
+    if (!tasks.length) {
+      return ctx.reply("📭 لا توجد مهام حالياً.");
+    }
+
+    const lines = tasks.map(
+      (t, i) =>
+        `${i + 1}. <b>${escapeHtml(t.title)}</b> (+${t.reward})\n` +
+        `   🆔 <code>${escapeHtml(t.id)}</code> | ${t.type} | تحقق: ${t.verify_telegram ? "نعم" : "لا"}`
+    );
+
+    await ctx.reply(`📋 <b>قائمة المهام الحالية:</b>\n\n${lines.join("\n\n")}`, {
+      parse_mode: "HTML",
+    });
+  });
+
+  bot.command("deltask", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) {
+      return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
+    }
+
+    const taskId = ctx.match?.trim();
+    if (!taskId) {
+      return ctx.reply("⚠️ اكتب معرّف المهمة بعد الأمر، مثال:\n<code>/deltask task_123456</code>", {
+        parse_mode: "HTML",
+      });
+    }
+
+    const info = db.prepare("DELETE FROM tasks WHERE id = ?").run(taskId);
+    if (info.changes === 0) {
+      return ctx.reply("❌ لم يتم العثور على مهمة بهذا المعرّف.");
+    }
+
+    await ctx.reply(`🗑️ تم حذف المهمة <code>${escapeHtml(taskId)}</code> بنجاح.`, {
+      parse_mode: "HTML",
+    });
+  });
+
   return bot;
-}
+        }
