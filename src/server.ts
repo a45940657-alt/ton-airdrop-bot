@@ -2,7 +2,7 @@ import crypto from "crypto";
 import express from "express";
 import path from "path";
 import { config } from "./config";
-import db from "./db";
+import { dbReady, execute, pool, query, queryOne } from "./db";
 
 declare global {
   namespace Express {
@@ -22,9 +22,7 @@ const LEVELS = [
 
 function getLevelInfo(balance: number, baseReward: number) {
   let idx = 0;
-  for (let i = 0; i < LEVELS.length; i++) {
-    if (balance >= LEVELS[i].min) idx = i;
-  }
+  for (let i = 0; i < LEVELS.length; i++) if (balance >= LEVELS[i].min) idx = i;
   const cur = LEVELS[idx];
   const next = LEVELS[idx + 1] || null;
   return {
@@ -53,17 +51,14 @@ function verifyTelegramInitData(initData: string, botToken: string) {
   const params = new URLSearchParams(initData);
   const hash = params.get("hash");
   if (!hash) return null;
-
   params.delete("hash");
   const dataCheckString = Array.from(params.entries())
     .sort(([a], [b]) => a.localeCompare(b))
     .map(([k, v]) => `${k}=${v}`)
     .join("\n");
-
   const secretKey = crypto.createHmac("sha256", "WebAppData").update(botToken).digest();
   const expectedHash = crypto.createHmac("sha256", secretKey).update(dataCheckString).digest("hex");
   if (expectedHash !== hash) return null;
-
   const userJson = params.get("user");
   return userJson ? JSON.parse(userJson) : null;
 }
@@ -97,27 +92,28 @@ export function createServer() {
   app.use(express.json());
   app.use(express.static(path.join(process.cwd(), "public")));
 
-  app.use("/api", (req, res, next) => {
+  app.use("/api", async (req, res, next) => {
     const initData = req.header("x-telegram-init-data") || "";
     const user = verifyTelegramInitData(initData, config.botToken);
     if (!user) return res.status(401).json({ error: "Unauthorized Telegram session" });
     req.telegramUser = user;
-
-    db.prepare(
-      `INSERT OR IGNORE INTO users (telegram_id, username, first_name) VALUES (?, ?, ?)`
-    ).run(user.id, user.username || null, user.first_name || "مستخدم");
+    await execute(
+      `INSERT INTO users (telegram_id, username, first_name) VALUES ($1, $2, $3) ON CONFLICT (telegram_id) DO NOTHING`,
+      [user.id, user.username || null, user.first_name || "مستخدم"]
+    );
     next();
   });
 
   app.get("/api/me", async (req, res) => {
     const uid = req.telegramUser!.id;
-    const user = db.prepare("SELECT * FROM users WHERE telegram_id = ?").get(uid) as any;
-    const refCount = db.prepare("SELECT COUNT(*) as total FROM users WHERE referrer_id = ?").get(uid) as { total: number };
+    const user = await queryOne<any>("SELECT * FROM users WHERE telegram_id = $1", [uid]);
+    const refCount = await queryOne<{ total: number }>("SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1", [uid]);
     const botUsername = await getBotUsername();
 
     const now = Math.floor(Date.now() / 1000);
-    const nextMineAt = user.last_mine_at + config.miningCooldownSeconds;
-    const levelInfo = getLevelInfo(user.balance, config.miningReward);
+    const balance = Number(user.balance || 0);
+    const nextMineAt = Number(user.last_mine_at || 0) + config.miningCooldownSeconds;
+    const levelInfo = getLevelInfo(balance, config.miningReward);
 
     res.json({
       tokenName: config.tokenName,
@@ -129,31 +125,32 @@ export function createServer() {
       botUsername,
       level: levelInfo,
       user: {
-        id: user.telegram_id,
+        id: Number(user.telegram_id),
         firstName: user.first_name,
-        balance: user.balance,
+        balance,
         tonWallet: user.ton_wallet,
-        referrals: refCount.total,
+        referrals: refCount?.total ?? 0,
         canMine: now >= nextMineAt,
         secondsUntilNextMine: Math.max(0, nextMineAt - now),
       },
     });
   });
 
-  app.post("/api/mine", (req, res) => {
+  app.post("/api/mine", async (req, res) => {
     const uid = req.telegramUser!.id;
     const now = Math.floor(Date.now() / 1000);
-    const user = db.prepare("SELECT last_mine_at, balance FROM users WHERE telegram_id = ?").get(uid) as { last_mine_at: number; balance: number };
-
-    const nextMineAt = user.last_mine_at + config.miningCooldownSeconds;
+    const user = await queryOne<{ last_mine_at: number; balance: number }>(
+      "SELECT last_mine_at, balance FROM users WHERE telegram_id = $1",
+      [uid]
+    );
+    const balance = Number(user?.balance || 0);
+    const nextMineAt = Number(user?.last_mine_at || 0) + config.miningCooldownSeconds;
     if (now < nextMineAt) {
       return res.status(429).json({ error: "Mining cooldown active", secondsRemaining: nextMineAt - now });
     }
-
-    const levelInfo = getLevelInfo(user.balance, config.miningReward);
-    const newBalance = user.balance + levelInfo.reward;
-
-    db.prepare("UPDATE users SET balance = ?, last_mine_at = ? WHERE telegram_id = ?").run(newBalance, now, uid);
+    const levelInfo = getLevelInfo(balance, config.miningReward);
+    const newBalance = balance + levelInfo.reward;
+    await execute("UPDATE users SET balance = $1, last_mine_at = $2 WHERE telegram_id = $3", [newBalance, now, uid]);
 
     res.json({
       reward: levelInfo.reward,
@@ -163,26 +160,28 @@ export function createServer() {
     });
   });
 
-  app.get("/api/tasks", (req, res) => {
+  app.get("/api/tasks", async (req, res) => {
     const uid = req.telegramUser!.id;
     const today = new Date().toISOString().slice(0, 10);
-    const tasks = db.prepare("SELECT * FROM tasks").all() as any[];
+    const tasks = await query<any>("SELECT * FROM tasks");
+    const doneRows = await query<{ task_id: string }>(
+      "SELECT task_id FROM user_tasks WHERE telegram_id = $1 AND (day_key = 'once' OR day_key = $2)",
+      [uid, today]
+    );
+    const doneSet = new Set(doneRows.map((r) => r.task_id));
 
     const result = tasks.map((t) => {
-      const dayKey = t.type === "daily" ? today : "once";
-      const done = db.prepare("SELECT 1 FROM user_tasks WHERE telegram_id = ? AND task_id = ? AND day_key = ?").get(uid, t.id, dayKey);
       const url = t.id === "join_channel" && config.channelUsername && !t.url
         ? `https://t.me/${config.channelUsername.replace(/^@/, "")}`
         : t.url;
-      return { ...t, url, completed: Boolean(done) };
+      return { ...t, url, completed: doneSet.has(t.id) };
     });
-
     res.json({ tasks: result });
   });
 
   app.post("/api/tasks/:id/claim", async (req, res) => {
     const uid = req.telegramUser!.id;
-    const task = db.prepare("SELECT * FROM tasks WHERE id = ?").get(req.params.id) as any;
+    const task = await queryOne<any>("SELECT * FROM tasks WHERE id = $1", [req.params.id]);
     if (!task) return res.status(404).json({ error: "Task not found" });
 
     if (task.verify_telegram || task.id === "join_channel") {
@@ -197,25 +196,38 @@ export function createServer() {
 
     const today = new Date().toISOString().slice(0, 10);
     const dayKey = task.type === "daily" ? today : "once";
-    const existing = db.prepare("SELECT 1 FROM user_tasks WHERE telegram_id = ? AND task_id = ? AND day_key = ?").get(uid, task.id, dayKey);
+    const existing = await queryOne(
+      "SELECT 1 FROM user_tasks WHERE telegram_id = $1 AND task_id = $2 AND day_key = $3",
+      [uid, task.id, dayKey]
+    );
     if (existing) return res.status(400).json({ error: "Task already claimed" });
 
-    const tx = db.transaction(() => {
-      db.prepare("INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES (?, ?, ?, ?)").run(uid, task.id, Math.floor(Date.now() / 1000), dayKey);
-      db.prepare("UPDATE users SET balance = balance + ? WHERE telegram_id = ?").run(task.reward, uid);
-    });
-    tx();
-
+    await dbReady;
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, $4)",
+        [uid, task.id, Math.floor(Date.now() / 1000), dayKey]
+      );
+      await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [task.reward, uid]);
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
     res.json({ claimed: true, reward: task.reward });
   });
 
-  app.post("/api/wallet", (req, res) => {
+  app.post("/api/wallet", async (req, res) => {
     const uid = req.telegramUser!.id;
     const { address } = req.body as { address?: string };
     if (!address) return res.status(400).json({ error: "Missing wallet address" });
-    db.prepare("UPDATE users SET ton_wallet = ? WHERE telegram_id = ?").run(address, uid);
+    await execute("UPDATE users SET ton_wallet = $1 WHERE telegram_id = $2", [address, uid]);
     res.json({ saved: true, address });
   });
 
   return app;
-    }
+}
