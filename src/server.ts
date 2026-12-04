@@ -1,3 +1,4 @@
+import { beginCell } from "@ton/core";
 import crypto from "crypto";
 import express from "express";
 import path from "path";
@@ -11,6 +12,9 @@ declare global {
     }
   }
 }
+
+const VERIFY_AMOUNT_NANO = "50000000"; // 0.05 TON
+const VERIFY_BONUS = 500;
 
 const LEVELS = [
   { level: 1, key: "bronze", min: 0, mult: 1 },
@@ -122,6 +126,7 @@ export function createServer() {
       miningCooldownSeconds: config.miningCooldownSeconds,
       referralBonusInviter: config.referralBonusInviter,
       referralBonusInvitee: config.referralBonusInvitee,
+      verifyBonus: VERIFY_BONUS,
       botUsername,
       level: levelInfo,
       user: {
@@ -129,6 +134,7 @@ export function createServer() {
         firstName: user.first_name,
         balance,
         tonWallet: user.ton_wallet,
+        isVerified: Boolean(user.is_verified),
         referrals: refCount?.total ?? 0,
         canMine: now >= nextMineAt,
         secondsUntilNextMine: Math.max(0, nextMineAt - now),
@@ -169,7 +175,6 @@ export function createServer() {
       [uid, today]
     );
     const doneSet = new Set(doneRows.map((r) => r.task_id));
-
     const result = tasks.map((t) => {
       const url = t.id === "join_channel" && config.channelUsername && !t.url
         ? `https://t.me/${config.channelUsername.replace(/^@/, "")}`
@@ -229,5 +234,74 @@ export function createServer() {
     res.json({ saved: true, address });
   });
 
+  app.post("/api/verify/start", async (req, res) => {
+    const receiver = (process.env.RECEIVER_WALLET || "").trim();
+    if (!receiver) {
+      return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
+    }
+    const uid = req.telegramUser!.id;
+    const user = await queryOne<{ is_verified: number; verify_code: string | null }>(
+      "SELECT is_verified, verify_code FROM users WHERE telegram_id = $1",
+      [uid]
+    );
+    if (user?.is_verified) {
+      return res.status(400).json({ error: "Account already verified" });
+    }
+
+    const memo = user?.verify_code || `verify_${uid}`;
+    if (!user?.verify_code) {
+      await execute("UPDATE users SET verify_code = $1 WHERE telegram_id = $2", [memo, uid]);
+    }
+    const payload = beginCell().storeUint(0, 32).storeStringTail(memo).endCell().toBoc().toString("base64");
+    res.json({ receiver, amount: VERIFY_AMOUNT_NANO, payload, memo });
+  });
+
+  app.post("/api/verify/check", async (req, res) => {
+    const receiver = (process.env.RECEIVER_WALLET || "").trim();
+    if (!receiver) {
+      return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
+    }
+    const uid = req.telegramUser!.id;
+    const user = await queryOne<{ is_verified: number; verify_code: string | null }>(
+      "SELECT is_verified, verify_code FROM users WHERE telegram_id = $1",
+      [uid]
+    );
+    if (user?.is_verified) {
+      return res.json({ verified: true, already: true });
+    }
+
+    const memo = user?.verify_code || `verify_${uid}`;
+    const headers: Record<string, string> = {};
+    if (process.env.TONCENTER_API_KEY) headers["X-API-Key"] = process.env.TONCENTER_API_KEY;
+
+    const url = `https://toncenter.com/api/v2/getTransactions?address=${encodeURIComponent(receiver)}&limit=30`;
+    const resp = await fetch(url, { headers });
+    const data = (await resp.json()) as { ok: boolean; result?: any[] };
+    if (!data.ok || !Array.isArray(data.result)) {
+      return res.json({ verified: false, pending: true });
+    }
+
+    for (const tx of data.result) {
+      const val = Number(tx?.in_msg?.value || 0);
+      const msg = String(tx?.in_msg?.message || "").trim();
+      const txHash = String(tx?.transaction_id?.hash || "");
+      if (val >= Number(VERIFY_AMOUNT_NANO) && msg === memo && txHash) {
+        const used = await queryOne("SELECT telegram_id FROM users WHERE verify_tx_hash = $1", [txHash]);
+        if (used) continue;
+
+        const updated = await execute(
+          `UPDATE users SET is_verified = 1, verify_tx_hash = $1, balance = balance + $2
+           WHERE telegram_id = $3 AND is_verified = 0`,
+          [txHash, VERIFY_BONUS, uid]
+        );
+        if (updated > 0) {
+          return res.json({ verified: true, bonus: VERIFY_BONUS });
+        }
+      }
+    }
+
+    res.json({ verified: false, pending: true });
+  });
+
   return app;
-}
+    }
