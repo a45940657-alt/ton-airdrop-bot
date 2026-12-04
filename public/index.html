@@ -46,7 +46,7 @@
     .task-reward { font-size:14px; font-weight:800; color:#fbbf24; white-space:nowrap; }
     .task-actions { display:flex; gap:8px; margin-top:10px; }
     .task-actions .btn { padding:10px 12px; font-size:13px; }
-    .done-badge { text-align:center; padding:9px; border-radius:10px; font-size:13px; font-weight:700; background:rgba(16,185,129,.15); color:var(--ok); }
+    .done-badge { text-align:center; padding:10px; border-radius:10px; font-size:13px; font-weight:700; background:rgba(16,185,129,.15); color:var(--ok); }
     .stats-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
     .stat-box { background:#0f172a; border:1px solid var(--bd); border-radius:12px; padding:12px; text-align:center; }
     .stat-val { font-size:20px; font-weight:800; color:#fbbf24; }
@@ -132,6 +132,11 @@
       <div id="ton-connect"></div>
       <div id="walletAddr" style="margin-top:10px;font-size:12px;color:var(--mut);word-break:break-all;"></div>
     </div>
+    <div class="card">
+      <div id="verTitle" style="font-weight:700;margin-bottom:6px;"></div>
+      <div id="verDesc" style="font-size:13px;color:var(--mut);margin-bottom:12px;"></div>
+      <div id="verArea"></div>
+    </div>
   </div>
 
   <div id="lvlModal" class="modal-bg" onclick="if(event.target===this)closeLvlModal()">
@@ -169,9 +174,9 @@
     };
 
     const i18n = {
-      ar: { btn:"🌐 AR ▾", m:"⛏️ التعدين", t:"✅ المهام", r:"👥 الإحالات", w:"👛 المحفظة", hi:n=>`أهلاً بك يا ${n}`, lt:(l,n)=>`المستوى ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} للمستوى التالي`, lmax:"👑 وصلت إلى أعلى مستوى!", lmt:"🏆 تفاصيل مستويات التعدين", lmr:(m,s)=>`الرصيد: ${m}+ ${s}`, mr:(r,s)=>`مكافأة الدورة: ${r} ${s}`, mn:"⛏️ اجمع المكافأة الآن", mw:t=>`⏳ متاح بعد ${t}`, mo:(r,s)=>`🎉 تم جمع ${r} ${s}!`, nt:"لا توجد مهام متاحة حالياً", d:"يومي", o:"مرة واحدة", tv:"تحقق تيليجرام", dn:"✅ تم إنجاز المهمة واستلام المكافأة", op:"🔗 افتح المهمة", vc:"✔️ تحقق واستلام", co:"✔️ استلام المكافأة", of:"⚠️ افتح المهمة أولاً ثم اضغط تحقق واستلام.", to:(r,s)=>`✅ تم التحقق وإضافة ${r} ${s}!`, rh:"🎁 ادعُ أصدقاءك واكسب المكافآت", rcl:"عدد الإحالات", rbl:"مكافأة كل إحالة", rt:(v,s)=>`إجمالي أرباح الإحالات: ${v} ${s}`, ri:(v,s)=>`كما يحصل صديقك على +${v} ${s} عند التسجيل!`, rlt:"🔗 رابط الإحالة الخاص بك", rle:"تعذّر جلب الرابط", cb:"📋 نسخ الرابط", sb:"📤 مشاركة", cp:"✅ تم نسخ الرابط!", cm:"انسخ الرابط يدوياً.", sh:s=>`انضم معي واجمع ${s} مجاناً!`, wt:"👛 ربط محفظة TON", ws:a=>`المحفظة المحفوظة: ${a}`, wo:"✅ تم ربط وحفظ المحفظة" },
-      en: { btn:"🌐 EN ▾", m:"⛏️ Mining", t:"✅ Tasks", r:"👥 Referrals", w:"👛 Wallet", hi:n=>`Welcome, ${n}`, lt:(l,n)=>`Level ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} to next level`, lmax:"👑 Max level reached!", lmt:"🏆 Mining Levels", lmr:(m,s)=>`Min: ${m}+ ${s}`, mr:(r,s)=>`Cycle reward: ${r} ${s}`, mn:"⛏️ Claim Reward", mw:t=>`⏳ Next in ${t}`, mo:(r,s)=>`🎉 Collected ${r} ${s}!`, nt:"No tasks available", d:"Daily", o:"Once", tv:"TG Verify", dn:"✅ Completed & claimed", op:"🔗 Open Task", vc:"✔️ Verify & Claim", co:"✔️ Claim", of:"⚠️ Open the task first, then tap Verify & Claim.", to:(r,s)=>`✅ Verified! +${r} ${s} added.`, rh:"🎁 Invite friends & earn rewards", rcl:"Referrals", rbl:"Per Referral", rt:(v,s)=>`Total earned: ${v} ${s}`, ri:(v,s)=>`Friend also gets +${v} ${s}!`, rlt:"🔗 Your Referral Link", rle:"Link unavailable", cb:"📋 Copy", sb:"📤 Share", cp:"✅ Link copied!", cm:"Copy manually above.", sh:s=>`Join me and earn ${s} free!`, wt:"👛 Connect TON Wallet", ws:a=>`Saved: ${a}`, wo:"✅ Wallet connected" },
-      ru: { btn:"🌐 RU ▾", m:"⛏️ Майнинг", t:"✅ Задания", r:"👥 Друзья", w:"👛 Кошелёк", hi:n=>`Привет, ${n}`, lt:(l,n)=>`Уровень ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} до след. уровня`, lmax:"👑 Максимальный уровень!", lmt:"🏆 Уровни майнинга", lmr:(m,s)=>`От ${m} ${s}`, mr:(r,s)=>`Награда: ${r} ${s}`, mn:"⛏️ Собрать награду", mw:t=>`⏳ Через ${t}`, mo:(r,s)=>`🎉 Получено ${r} ${s}!`, nt:"Нет доступных заданий", d:"Ежедневно", o:"Разовое", tv:"Проверка TG", dn:"✅ Выполнено", op:"🔗 Открыть", vc:"✔️ Проверить", co:"✔️ Получить", of:"⚠️ Сначала откройте задание.", to:(r,s)=>`✅ Проверено! +${r} ${s}`, rh:"🎁 Приглашайте друзей", rcl:"Рефералы", rbl:"За друга", rt:(v,s)=>`Всего заработано: ${v} ${s}`, ri:(v,s)=>`Друг также получит +${v} ${s}!`, rlt:"🔗 Ваша ссылка", rle:"Ошибка ссылки", cb:"📋 Копировать", sb:"📤 Поделиться", cp:"✅ Скопировано!", cm:"Скопируйте вручную.", sh:s=>`Собирай ${s} бесплатно!`, wt:"👛 Кошелёк TON", ws:a=>`Кошелёк: ${a}`, wo:"✅ Кошелёк подключён" }
+      ar: { btn:"🌐 AR ▾", m:"⛏️ التعدين", t:"✅ المهام", r:"👥 الإحالات", w:"👛 المحفظة", hi:n=>`أهلاً بك يا ${n}`, lt:(l,n)=>`المستوى ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} للمستوى التالي`, lmax:"👑 وصلت إلى أعلى مستوى!", lmt:"🏆 تفاصيل مستويات التعدين", lmr:(m,s)=>`الرصيد: ${m}+ ${s}`, mr:(r,s)=>`مكافأة الدورة: ${r} ${s}`, mn:"⛏️ اجمع المكافأة الآن", mw:t=>`⏳ متاح بعد ${t}`, mo:(r,s)=>`🎉 تم جمع ${r} ${s}!`, nt:"لا توجد مهام متاحة حالياً", d:"يومي", o:"مرة واحدة", tv:"تحقق تيليجرام", dn:"✅ تم إنجاز المهمة واستلام المكافأة", op:"🔗 افتح المهمة", vc:"✔️ تحقق واستلام", co:"✔️ استلام المكافأة", of:"⚠️ افتح المهمة أولاً ثم اضغط تحقق واستلام.", to:(r,s)=>`✅ تم التحقق وإضافة ${r} ${s}!`, rh:"🎁 ادعُ أصدقاءك واكسب المكافآت", rcl:"عدد الإحالات", rbl:"مكافأة كل إحالة", rt:(v,s)=>`إجمالي أرباح الإحالات: ${v} ${s}`, ri:(v,s)=>`كما يحصل صديقك على +${v} ${s} عند التسجيل!`, rlt:"🔗 رابط الإحالة الخاص بك", rle:"تعذّر جلب الرابط", cb:"📋 نسخ الرابط", sb:"📤 مشاركة", cp:"✅ تم نسخ الرابط!", cm:"انسخ الرابط يدوياً.", sh:s=>`انضم معي واجمع ${s} مجاناً!`, wt:"👛 ربط محفظة TON", ws:a=>`المحفظة المحفوظة: ${a}`, wo:"✅ تم ربط وحفظ المحفظة", vt:"🛡️ توثيق الحساب (مطلوب للسحب)", vd:s=>`أرسل 0.05 TON لتوثيق حسابك ومنع البوتات، واحصل فوراً على +500 ${s}!`, vdone:"✅ حسابك موثق ومؤهل للسحب عند الإطلاق", vbtn:"💎 ادفع 0.05 TON للتوثيق", vchk:"🔄 فحص الدفع", vcw:"⚠️ اربط محفظة TON أولاً!", vwait:"⏳ جاري تأكيد المعاملة على الشبكة...", vok:s=>`🎉 تم توثيق حسابك وإضافة +500 ${s}!`, vno:"لم تصل المعاملة بعد، انتظر ثوانٍ واضغط فحص الدفع." },
+      en: { btn:"🌐 EN ▾", m:"⛏️ Mining", t:"✅ Tasks", r:"👥 Referrals", w:"👛 Wallet", hi:n=>`Welcome, ${n}`, lt:(l,n)=>`Level ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} to next level`, lmax:"👑 Max level reached!", lmt:"🏆 Mining Levels", lmr:(m,s)=>`Min: ${m}+ ${s}`, mr:(r,s)=>`Cycle reward: ${r} ${s}`, mn:"⛏️ Claim Reward", mw:t=>`⏳ Next in ${t}`, mo:(r,s)=>`🎉 Collected ${r} ${s}!`, nt:"No tasks available", d:"Daily", o:"Once", tv:"TG Verify", dn:"✅ Completed & claimed", op:"🔗 Open Task", vc:"✔️ Verify & Claim", co:"✔️ Claim", of:"⚠️ Open the task first, then tap Verify & Claim.", to:(r,s)=>`✅ Verified! +${r} ${s} added.`, rh:"🎁 Invite friends & earn rewards", rcl:"Referrals", rbl:"Per Referral", rt:(v,s)=>`Total earned: ${v} ${s}`, ri:(v,s)=>`Friend also gets +${v} ${s}!`, rlt:"🔗 Your Referral Link", rle:"Link unavailable", cb:"📋 Copy", sb:"📤 Share", cp:"✅ Link copied!", cm:"Copy manually above.", sh:s=>`Join me and earn ${s} free!`, wt:"👛 Connect TON Wallet", ws:a=>`Saved: ${a}`, wo:"✅ Wallet connected", vt:"🛡️ Account Verification (Required to Withdraw)", vd:s=>`Send 0.05 TON to verify your account, prevent bots, and get +500 ${s}!`, vdone:"✅ Verified & eligible for withdrawal", vbtn:"💎 Pay 0.05 TON to Verify", vchk:"🔄 Check Payment", vcw:"⚠️ Connect TON Wallet first!", vwait:"⏳ Confirming transaction on TON...", vok:s=>`🎉 Verified! +500 ${s} added!`, vno:"Payment not confirmed yet. Wait a few seconds and tap Check." },
+      ru: { btn:"🌐 RU ▾", m:"⛏️ Майнинг", t:"✅ Задания", r:"👥 Друзья", w:"👛 Кошелёк", hi:n=>`Привет, ${n}`, lt:(l,n)=>`Уровень ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} до след. уровня`, lmax:"👑 Максимальный уровень!", lmt:"🏆 Уровни майнинга", lmr:(m,s)=>`От ${m} ${s}`, mr:(r,s)=>`Награда: ${r} ${s}`, mn:"⛏️ Собрать награду", mw:t=>`⏳ Через ${t}`, mo:(r,s)=>`🎉 Получено ${r} ${s}!`, nt:"Нет доступных заданий", d:"Ежедневно", o:"Разовое", tv:"Проверка TG", dn:"✅ Выполнено", op:"🔗 Открыть", vc:"✔️ Проверить", co:"✔️ Получить", of:"⚠️ Сначала откройте задание.", to:(r,s)=>`✅ Проверено! +${r} ${s}`, rh:"🎁 Приглашайте друзей", rcl:"Рефералы", rbl:"За друга", rt:(v,s)=>`Всего заработано: ${v} ${s}`, ri:(v,s)=>`Друг также получит +${v} ${s}!`, rlt:"🔗 Ваша ссылка", rle:"Ошибка ссылки", cb:"📋 Копировать", sb:"📤 Поделиться", cp:"✅ Скопировано!", cm:"Скопируйте вручную.", sh:s=>`Собирай ${s} бесплатно!`, wt:"👛 Кошелёк TON", ws:a=>`Кошелёк: ${a}`, wo:"✅ Кошелёк подключён", vt:"🛡️ Верификация (нужна для вывода)", vd:s=>`Отправьте 0.05 TON для защиты от ботов и получите +500 ${s}!`, vdone:"✅ Аккаунт подтверждён", vbtn:"💎 Оплатить 0.05 TON", vchk:"🔄 Проверить оплату", vcw:"⚠️ Сначала подключите кошелёк!", vwait:"⏳ Проверка транзакции в сети...", vok:s=>`🎉 Подтверждено! +500 ${s}!`, vno:"Транзакция ещё не найдена. Попробуйте через пару секунд." }
     };
 
     const tr = (k,...a) => typeof i18n[lang][k]==="function" ? i18n[lang][k](...a) : i18n[lang][k];
@@ -182,7 +187,7 @@
       document.documentElement.lang=lang; document.documentElement.dir=lang==="ar"?"rtl":"ltr";
       document.getElementById("langBtn").textContent=tr("btn");
       document.querySelectorAll(".lang-opt").forEach(o=>{ const c=o.dataset.lang===lang; o.classList.toggle("active",c); o.querySelector(".chk").textContent=c?"✓":""; });
-      [["nav-mine","m"],["nav-tasks","t"],["nav-ref","r"],["nav-wallet","w"],["refHeaderTitle","rh"],["refCountLbl","rcl"],["refBonusLbl","rbl"],["refLinkTitle","rlt"],["copyRefBtn","cb"],["shareRefBtn","sb"],["walletTitle","wt"]].forEach(([id,k])=>document.getElementById(id).textContent=tr(k));
+      [["nav-mine","m"],["nav-tasks","t"],["nav-ref","r"],["nav-wallet","w"],["refHeaderTitle","rh"],["refCountLbl","rcl"],["refBonusLbl","rbl"],["refLinkTitle","rlt"],["copyRefBtn","cb"],["shareRefBtn","sb"],["walletTitle","wt"],["verTitle","vt"]].forEach(([id,k])=>document.getElementById(id).textContent=tr(k));
       if(st.me) renderMe(st.me); if(st.tasks.length) renderTasks(st.tasks);
     }
     function openLvlModal(){
@@ -197,6 +202,10 @@
     function switchTab(n,b){ document.querySelectorAll(".section").forEach(s=>s.classList.remove("active")); document.querySelectorAll(".nav button").forEach(x=>x.classList.remove("active")); document.getElementById("tab-"+n).classList.add("active"); b.classList.add("active"); if(n==="tasks") loadTasks(); }
     const fmt = s => [s/3600,(s%3600)/60,s%60].map(v=>String(Math.floor(v)).padStart(2,"0")).join(":");
     function updMine(){ const b=document.getElementById("mineBtn"); if(st.canMine||st.sec<=0){b.disabled=false;b.textContent=tr("mn");}else{b.disabled=true;b.textContent=tr("mw",fmt(st.sec));} }
+    function renderVerify(v){
+      document.getElementById("verDesc").textContent=tr("vd",st.symbol);
+      document.getElementById("verArea").innerHTML=v?`<div class="done-badge">${tr("vdone")}</div>`:`<div class="task-actions"><button class="btn" onclick="payVerify()">${tr("vbtn")}</button><button class="btn btn-outline" onclick="checkVerify(true)">${tr("vchk")}</button></div>`;
+    }
     function renderMe(d){
       st.me=d; st.symbol=d.tokenSymbol; st.canMine=d.user.canMine; st.sec=d.user.secondsUntilNextMine;
       document.getElementById("tokenLabel").textContent=`${d.tokenName} (${d.tokenSymbol})`;
@@ -212,10 +221,7 @@
           const pct=Math.min(100,Math.max(0,((d.user.balance-d.level.currentMin)/(d.level.nextMin-d.level.currentMin))*100));
           document.getElementById("lvlProg").style.width=pct+"%";
           document.getElementById("lvlSub").textContent=tr("ln",d.user.balance,d.level.nextMin,d.tokenSymbol);
-        }else{
-          document.getElementById("lvlProg").style.width="100%";
-          document.getElementById("lvlSub").textContent=tr("lmax");
-        }
+        }else{ document.getElementById("lvlProg").style.width="100%"; document.getElementById("lvlSub").textContent=tr("lmax"); }
       }
       const ib=d.referralBonusInviter||0, ie=d.referralBonusInvitee||0, rf=d.user.referrals||0;
       document.getElementById("refCountVal").textContent=rf;
@@ -225,6 +231,7 @@
       st.refLink=d.botUsername?`https://t.me/${d.botUsername}?start=ref_${d.user.id}`:"";
       document.getElementById("refLinkBox").textContent=st.refLink||tr("rle");
       if(d.user.tonWallet) document.getElementById("walletAddr").textContent=tr("ws",d.user.tonWallet);
+      renderVerify(Boolean(d.user.isVerified));
       updMine();
     }
     async function loadMe(){ try{ renderMe(await api("/api/me")); if(timer)clearInterval(timer); timer=setInterval(()=>{if(st.sec>0){st.sec--;if(st.sec===0)st.canMine=true;updMine();}},1000); }catch(e){toast(e.message,"error");} }
@@ -246,6 +253,24 @@
     async function loadTasks(){ try{ renderTasks((await api("/api/tasks")).tasks); }catch(e){ document.getElementById("tasksList").innerHTML=`<div class="card" style="color:var(--err);">${esc(e.message)}</div>`; } }
     const tc=new TON_CONNECT_UI.TonConnectUI({manifestUrl:location.origin+"/tonconnect-manifest.json",buttonRootId:"ton-connect"});
     tc.onStatusChange(async w=>{ if(w?.account?.address){ try{ await api("/api/wallet",{method:"POST",body:JSON.stringify({address:w.account.address})}); document.getElementById("walletAddr").textContent=tr("ws",w.account.address); toast(tr("wo")); }catch(e){toast(e.message,"error");} } });
+    async function checkVerify(manual=false){
+      try{
+        const r=await api("/api/verify/check",{method:"POST"});
+        if(r.verified){ toast(tr("vok",st.symbol)); await loadMe(); return true; }
+        if(manual) toast(tr("vno"),"error");
+      }catch(e){ if(manual)toast(e.message,"error"); }
+      return false;
+    }
+    async function payVerify(){
+      if(!tc.wallet?.account?.address){ toast(tr("vcw"),"error"); return; }
+      try{
+        const d=await api("/api/verify/start",{method:"POST"});
+        await tc.sendTransaction({ validUntil:Math.floor(Date.now()/1000)+300, messages:[{ address:d.receiver, amount:d.amount, payload:d.payload }] });
+        toast(tr("vwait"));
+        for(let i=0;i<8;i++){ await new Promise(r=>setTimeout(r,4500)); if(await checkVerify(false)) return; }
+        toast(tr("vno"),"error");
+      }catch(e){ toast(e.message,"error"); }
+    }
     applyLang(); loadMe(); loadTasks();
   </script>
 </body>
