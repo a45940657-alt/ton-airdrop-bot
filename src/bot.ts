@@ -1,6 +1,6 @@
 import { Bot, InlineKeyboard } from "grammy";
 import { config } from "./config";
-import db from "./db";
+import { execute, query, queryOne } from "./db";
 
 function escapeHtml(text: string) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -12,15 +12,10 @@ function isAdmin(userId?: number) {
 }
 
 export function createBot() {
-  if (!config.botToken) {
-    throw new Error("BOT_TOKEN is missing in .env");
-  }
-
+  if (!config.botToken) throw new Error("BOT_TOKEN is missing in .env");
   const bot = new Bot(config.botToken);
 
-  bot.catch((err) => {
-    console.error("Bot handler error:", err);
-  });
+  bot.catch((err) => console.error("Bot handler error:", err));
 
   bot.command("start", async (ctx) => {
     const user = ctx.from;
@@ -30,32 +25,22 @@ export function createBot() {
     let referrerId: number | null = null;
     if (payload && payload.startsWith("ref_")) {
       const parsed = Number(payload.replace("ref_", ""));
-      if (!Number.isNaN(parsed) && parsed !== user.id) {
-        referrerId = parsed;
-      }
+      if (!Number.isNaN(parsed) && parsed !== user.id) referrerId = parsed;
     }
 
-    const existing = db
-      .prepare("SELECT telegram_id FROM users WHERE telegram_id = ?")
-      .get(user.id);
-
+    const existing = await queryOne("SELECT telegram_id FROM users WHERE telegram_id = $1", [user.id]);
     if (!existing) {
       const initialBalance = referrerId ? config.referralBonusInvitee : 0;
-      db.prepare(
+      await execute(
         `INSERT INTO users (telegram_id, username, first_name, balance, referrer_id)
-         VALUES (?, ?, ?, ?, ?)`
-      ).run(
-        user.id,
-        user.username || null,
-        user.first_name || "مستخدم",
-        initialBalance,
-        referrerId
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (telegram_id) DO NOTHING`,
+        [user.id, user.username || null, user.first_name || "مستخدم", initialBalance, referrerId]
       );
-
       if (referrerId) {
-        db.prepare(
-          "UPDATE users SET balance = balance + ? WHERE telegram_id = ?"
-        ).run(config.referralBonusInviter, referrerId);
+        await execute("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [
+          config.referralBonusInviter,
+          referrerId,
+        ]);
       }
     }
 
@@ -74,31 +59,30 @@ export function createBot() {
   });
 
   bot.callbackQuery("my_balance", async (ctx) => {
-    const row = db
-      .prepare("SELECT balance, ton_wallet FROM users WHERE telegram_id = ?")
-      .get(ctx.from.id) as { balance: number; ton_wallet: string | null } | undefined;
-
-    const balance = row?.balance ?? 0;
+    const row = await queryOne<{ balance: number; ton_wallet: string | null }>(
+      "SELECT balance, ton_wallet FROM users WHERE telegram_id = $1",
+      [ctx.from.id]
+    );
+    const balance = Number(row?.balance ?? 0);
     const walletText = row?.ton_wallet
       ? `\n🔗 المحفظة: <code>${escapeHtml(row.ton_wallet)}</code>`
       : "\n⚠️ لم يتم ربط محفظة TON بعد.";
     await ctx.answerCallbackQuery();
-    await ctx.reply(
-      `💰 رصيدك الحالي: <b>${balance} ${escapeHtml(config.tokenSymbol)}</b>${walletText}`,
-      { parse_mode: "HTML" }
-    );
+    await ctx.reply(`💰 رصيدك الحالي: <b>${balance} ${escapeHtml(config.tokenSymbol)}</b>${walletText}`, {
+      parse_mode: "HTML",
+    });
   });
 
   bot.callbackQuery("my_ref", async (ctx) => {
     const botInfo = await ctx.api.getMe();
     const link = `https://t.me/${botInfo.username}?start=ref_${ctx.from.id}`;
-    const countRow = db
-      .prepare("SELECT COUNT(*) as total FROM users WHERE referrer_id = ?")
-      .get(ctx.from.id) as { total: number };
-
+    const countRow = await queryOne<{ total: number }>(
+      "SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1",
+      [ctx.from.id]
+    );
     await ctx.answerCallbackQuery();
     await ctx.reply(
-      `👥 عدد أصدقائك المدعوين: <b>${countRow.total}</b>\n` +
+      `👥 عدد أصدقائك المدعوين: <b>${countRow?.total ?? 0}</b>\n` +
         `🎁 تحصل على <b>${config.referralBonusInviter} ${escapeHtml(config.tokenSymbol)}</b> لكل صديق!\n\n` +
         `رابط الإحالة الخاص بك:\n<code>${link}</code>`,
       { parse_mode: "HTML" }
@@ -106,108 +90,60 @@ export function createBot() {
   });
 
   bot.command("myid", async (ctx) => {
-    await ctx.reply(`🆔 معرّفك هو: <code>${ctx.from?.id}</code>`, {
-      parse_mode: "HTML",
-    });
+    await ctx.reply(`🆔 معرّفك هو: <code>${ctx.from?.id}</code>`, { parse_mode: "HTML" });
   });
 
   bot.command("addtask", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) {
-      return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
-    }
-
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
     const raw = ctx.match?.trim();
     if (!raw) {
       return ctx.reply(
-        `📝 <b>طريقة إضافة مهمة جديدة:</b>\n` +
-          `أرسل الأمر بهذا الشكل (افصل بين الخانات بعلامة <code>|</code>):\n\n` +
-          `<code>/addtask العنوان | المكافأة | النوع | الرابط | تحقق</code>\n\n` +
-          `• <b>النوع:</b> <code>once</code> (مرة واحدة) أو <code>daily</code> (يومي)\n` +
-          `• <b>تحقق:</b> <code>yes</code> (لقنوات/مجموعات تيليجرام) أو <code>no</code> (للمواقع ويوتيوب وإكس)`,
+        `📝 <b>طريقة إضافة مهمة جديدة:</b>\n<code>/addtask العنوان | المكافأة | النوع | الرابط | تحقق</code>\n` +
+          `• <b>النوع:</b> <code>once</code> أو <code>daily</code>\n• <b>تحقق:</b> <code>yes</code> أو <code>no</code>`,
         { parse_mode: "HTML" }
       );
     }
-
-    const parts = raw.split("|").map((s) => s.trim());
-    const [title, rewardStr, typeRaw, urlRaw, verifyRaw] = parts;
+    const [title, rewardStr, typeRaw, urlRaw, verifyRaw] = raw.split("|").map((s) => s.trim());
     const reward = Number(rewardStr);
-
     if (!title || !Number.isInteger(reward) || reward <= 0) {
       return ctx.reply("⚠️ تأكد من كتابة العنوان والمكافأة كرقم صحيح.");
     }
-
     const type = typeRaw === "daily" ? "daily" : "once";
     const url = urlRaw || "";
     const verify = verifyRaw?.toLowerCase() === "yes" ? 1 : 0;
     const id = `task_${Date.now()}`;
 
-    db.prepare(
+    await execute(
       `INSERT INTO tasks (id, title, description, reward, type, url, verify_telegram)
-       VALUES (?, ?, ?, ?, ?, ?, ?)`
-    ).run(id, title, "", reward, type, url, verify);
-
+       VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+      [id, title, "", reward, type, url, verify]
+    );
     await ctx.reply(
-      `✅ <b>تمت إضافة المهمة بنجاح!</b>\n\n` +
-        `🆔 المعرّف: <code>${id}</code>\n` +
-        `📌 العنوان: ${escapeHtml(title)}\n` +
-        `🎁 المكافأة: <b>${reward} ${escapeHtml(config.tokenSymbol)}</b>\n` +
-        `🔁 النوع: <code>${type}</code>\n` +
-        `✔️ تحقق تيليجرام: <b>${verify ? "نعم" : "لا"}</b>`,
+      `✅ <b>تمت إضافة المهمة وحفظها بشكل دائم!</b>\n🆔 <code>${id}</code>\n📌 ${escapeHtml(title)} (+${reward})`,
       { parse_mode: "HTML" }
     );
   });
 
   bot.command("listtasks", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) {
-      return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
-    }
-
-    const tasks = db
-      .prepare("SELECT id, title, reward, type, verify_telegram FROM tasks")
-      .all() as Array<{
-      id: string;
-      title: string;
-      reward: number;
-      type: string;
-      verify_telegram: number;
-    }>;
-
-    if (!tasks.length) {
-      return ctx.reply("📭 لا توجد مهام حالياً.");
-    }
-
-    const lines = tasks.map(
-      (t, i) =>
-        `${i + 1}. <b>${escapeHtml(t.title)}</b> (+${t.reward})\n` +
-        `   🆔 <code>${escapeHtml(t.id)}</code> | ${t.type} | تحقق: ${t.verify_telegram ? "نعم" : "لا"}`
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
+    const tasks = await query<{ id: string; title: string; reward: number; type: string; verify_telegram: number }>(
+      "SELECT id, title, reward, type, verify_telegram FROM tasks"
     );
-
-    await ctx.reply(`📋 <b>قائمة المهام الحالية:</b>\n\n${lines.join("\n\n")}`, {
-      parse_mode: "HTML",
-    });
+    if (!tasks.length) return ctx.reply("📭 لا توجد مهام حالياً.");
+    const lines = tasks.map(
+      (t, i) => `${i + 1}. <b>${escapeHtml(t.title)}</b> (+${t.reward})\n   🆔 <code>${escapeHtml(t.id)}</code> | ${t.type}`
+    );
+    await ctx.reply(`📋 <b>قائمة المهام:</b>\n\n${lines.join("\n\n")}`, { parse_mode: "HTML" });
   });
 
   bot.command("deltask", async (ctx) => {
-    if (!isAdmin(ctx.from?.id)) {
-      return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
-    }
-
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
     const taskId = ctx.match?.trim();
-    if (!taskId) {
-      return ctx.reply("⚠️ اكتب معرّف المهمة بعد الأمر، مثال:\n<code>/deltask task_123456</code>", {
-        parse_mode: "HTML",
-      });
-    }
-
-    const info = db.prepare("DELETE FROM tasks WHERE id = ?").run(taskId);
-    if (info.changes === 0) {
-      return ctx.reply("❌ لم يتم العثور على مهمة بهذا المعرّف.");
-    }
-
-    await ctx.reply(`🗑️ تم حذف المهمة <code>${escapeHtml(taskId)}</code> بنجاح.`, {
-      parse_mode: "HTML",
-    });
+    if (!taskId) return ctx.reply("⚠️ اكتب معرّف المهمة: <code>/deltask task_123</code>", { parse_mode: "HTML" });
+    const changes = await execute("DELETE FROM tasks WHERE id = $1", [taskId]);
+    if (changes === 0) return ctx.reply("❌ لم يتم العثور على مهمة بهذا المعرّف.");
+    await ctx.reply(`🗑️ تم حذف المهمة <code>${escapeHtml(taskId)}</code>.`, { parse_mode: "HTML" });
   });
 
   return bot;
-        }
+                              }
