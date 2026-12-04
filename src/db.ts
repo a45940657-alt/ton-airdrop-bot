@@ -20,8 +20,14 @@ async function init() {
       last_mine_at BIGINT NOT NULL DEFAULT 0,
       referrer_id BIGINT,
       ton_wallet TEXT,
+      is_verified INTEGER NOT NULL DEFAULT 0,
+      verify_code TEXT,
+      verify_tx_hash TEXT UNIQUE,
       created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT
     );
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS verify_code TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS verify_tx_hash TEXT UNIQUE;
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
@@ -67,4 +73,4 @@ export async function execute(text: string, params: any[] = []): Promise<number>
   await dbReady;
   const res = await pool.query(text, params);
   return res.rowCount ?? 0;
-                                     }
+}
