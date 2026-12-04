@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@ton/core": "^0.59.0",
+    "@ton/crypto": "^3.3.0",
     "dotenv": "^16.4.5",
     "express": "^4.19.2",
     "grammy": "^1.27.0",
