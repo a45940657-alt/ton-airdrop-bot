@@ -22,13 +22,18 @@
     .welcome { font-size:13px; color:var(--mut); }
     .section { display:none; } .section.active { display:block; }
     .card,.task-card { background:var(--card); border:1px solid var(--bd); border-radius:14px; padding:14px; margin-bottom:12px; }
-    .lvl-row { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; }
+    .lvl-row { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px; }
     .lvl-name { font-size:15px; font-weight:800; }
+    .lvl-right { display:flex; align-items:center; gap:6px; }
     .lvl-mult { background:rgba(251,191,36,.15); color:#fbbf24; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:800; }
+    .lvl-info-btn { background:#1e293b; color:var(--pri); border:1px solid #334155; width:24px; height:24px; border-radius:50%; font-size:13px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0; }
     .prog-bg { width:100%; height:8px; background:#0f172a; border-radius:999px; overflow:hidden; border:1px solid var(--bd); }
     .prog-fill { height:100%; background:linear-gradient(90deg,var(--pri),#38bdf8); width:0%; transition:width .4s ease; }
     .lvl-sub { font-size:12px; color:var(--mut); margin-top:6px; text-align:center; }
-    .mine-box { text-align:center; padding:24px 16px; }
+    .mine-box { text-align:center; padding:22px 16px; }
+    .coin { width:98px; height:98px; border-radius:50%; margin:0 auto 14px; background:radial-gradient(circle at 30% 30%,#fde68a,#f59e0b 55%,#b45309); border:4px solid #fcd34d; box-shadow:0 0 26px rgba(245,158,11,.35),inset 0 0 12px rgba(255,255,255,.35); display:flex; align-items:center; justify-content:center; overflow:hidden; }
+    .coin img { width:100%; height:100%; object-fit:cover; }
+    .coin-sym { display:none; font-size:20px; font-weight:900; color:#451a03; letter-spacing:1px; text-shadow:0 1px 0 rgba(255,255,255,.4); }
     .btn { width:100%; padding:12px 16px; border:none; border-radius:12px; font-size:15px; font-weight:700; cursor:pointer; color:#fff; background:var(--pri); }
     .btn:disabled { opacity:.55; cursor:not-allowed; }
     .btn-outline { background:transparent; border:1px solid var(--pri); color:var(--pri); }
@@ -47,6 +52,13 @@
     .stat-val { font-size:20px; font-weight:800; color:#fbbf24; }
     .stat-lbl { font-size:12px; color:var(--mut); margin-top:4px; }
     .ref-box { background:#0f172a; border:1px solid var(--bd); border-radius:10px; padding:10px; font-size:12px; color:var(--pri); word-break:break-all; direction:ltr; text-align:left; margin:10px 0; }
+    .modal-bg { display:none; position:fixed; inset:0; background:rgba(0,0,0,.7); z-index:900; align-items:center; justify-content:center; padding:16px; }
+    .modal-bg.open { display:flex; }
+    .modal { background:var(--card); border:1px solid #334155; border-radius:16px; width:100%; max-width:380px; padding:16px; }
+    .modal-hd { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-weight:800; font-size:16px; }
+    .modal-x { background:#1e293b; border:none; color:var(--txt); width:28px; height:28px; border-radius:50%; cursor:pointer; font-weight:700; }
+    .lvl-item { display:flex; justify-content:space-between; align-items:center; background:#0f172a; border:1px solid var(--bd); border-radius:10px; padding:10px 12px; margin-bottom:8px; font-size:13px; }
+    .lvl-item.cur { border-color:var(--pri); background:rgba(0,152,234,.12); }
     .toast { position:fixed; top:14px; left:16px; right:16px; padding:12px 14px; border-radius:12px; font-size:13px; font-weight:600; z-index:999; display:none; text-align:center; }
     .toast.error { background:var(--err); color:#fff; display:block; } .toast.ok { background:var(--ok); color:#fff; display:block; }
     .nav { position:fixed; bottom:0; left:0; right:0; background:#0f172a; border-top:1px solid var(--bd); display:flex; justify-content:space-around; padding:8px 4px; }
@@ -74,13 +86,19 @@
     <div class="card">
       <div class="lvl-row">
         <div id="lvlName" class="lvl-name">🥉 المستوى 1</div>
-        <div id="lvlMult" class="lvl-mult">⚡ 1x</div>
+        <div class="lvl-right">
+          <div id="lvlMult" class="lvl-mult">⚡ 1x</div>
+          <button class="lvl-info-btn" onclick="openLvlModal()">i</button>
+        </div>
       </div>
       <div class="prog-bg"><div id="lvlProg" class="prog-fill"></div></div>
       <div id="lvlSub" class="lvl-sub">...</div>
     </div>
     <div class="card mine-box">
-      <div style="font-size:42px;margin-bottom:8px;">⛏️</div>
+      <div class="coin">
+        <img id="coinImg" src="/logo.png" alt="coin" onerror="this.style.display='none';document.getElementById('coinSym').style.display='block';" />
+        <div id="coinSym" class="coin-sym">TEMP</div>
+      </div>
       <div id="mineInfo" style="color:var(--mut);font-size:14px;margin-bottom:16px;"></div>
       <button id="mineBtn" class="btn" onclick="doMine()"></button>
     </div>
@@ -116,6 +134,13 @@
     </div>
   </div>
 
+  <div id="lvlModal" class="modal-bg" onclick="if(event.target===this)closeLvlModal()">
+    <div class="modal">
+      <div class="modal-hd"><span id="lvlModalTitle"></span><button class="modal-x" onclick="closeLvlModal()">✕</button></div>
+      <div id="lvlModalBody"></div>
+    </div>
+  </div>
+
   <div class="nav">
     <button id="nav-mine" class="active" onclick="switchTab('mine',this)"></button>
     <button id="nav-tasks" onclick="switchTab('tasks',this)"></button>
@@ -130,6 +155,13 @@
     let lang = ["ar","en","ru"].includes(sl) ? sl : "ar";
     let st = { symbol:"TEMP", sec:0, canMine:false, refLink:"", me:null, tasks:[] }, timer = null;
 
+    const lvls = [
+      { level:1, key:"bronze", min:0, mult:1 },
+      { level:2, key:"silver", min:1000, mult:1.5 },
+      { level:3, key:"gold", min:5000, mult:2 },
+      { level:4, key:"platinum", min:15000, mult:3 },
+      { level:5, key:"diamond", min:50000, mult:5 }
+    ];
     const lvlNames = {
       ar: { bronze:"🥉 برونزي", silver:"🥈 فضي", gold:"🥇 ذهبي", platinum:"💎 بلاتيني", diamond:"👑 ماسي" },
       en: { bronze:"🥉 Bronze", silver:"🥈 Silver", gold:"🥇 Gold", platinum:"💎 Platinum", diamond:"👑 Diamond" },
@@ -137,9 +169,9 @@
     };
 
     const i18n = {
-      ar: { btn:"🌐 AR ▾", m:"⛏️ التعدين", t:"✅ المهام", r:"👥 الإحالات", w:"👛 المحفظة", hi:n=>`أهلاً بك يا ${n}`, lt:(l,n)=>`المستوى ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} للمستوى التالي`, lmax:"👑 وصلت إلى أعلى مستوى!", mr:(r,s)=>`مكافأة الدورة: ${r} ${s}`, mn:"⛏️ اجمع المكافأة الآن", mw:t=>`⏳ متاح بعد ${t}`, mo:(r,s)=>`🎉 تم جمع ${r} ${s}!`, nt:"لا توجد مهام متاحة حالياً", d:"يومي", o:"مرة واحدة", tv:"تحقق تيليجرام", dn:"✅ تم إنجاز المهمة واستلام المكافأة", op:"🔗 افتح المهمة", vc:"✔️ تحقق واستلام", co:"✔️ استلام المكافأة", of:"⚠️ افتح المهمة أولاً ثم اضغط تحقق واستلام.", to:(r,s)=>`✅ تم التحقق وإضافة ${r} ${s}!`, rh:"🎁 ادعُ أصدقاءك واكسب المكافآت", rcl:"عدد الإحالات", rbl:"مكافأة كل إحالة", rt:(v,s)=>`إجمالي أرباح الإحالات: ${v} ${s}`, ri:(v,s)=>`كما يحصل صديقك على +${v} ${s} عند التسجيل!`, rlt:"🔗 رابط الإحالة الخاص بك", rle:"تعذّر جلب الرابط", cb:"📋 نسخ الرابط", sb:"📤 مشاركة", cp:"✅ تم نسخ الرابط!", cm:"انسخ الرابط يدوياً.", sh:s=>`انضم معي واجمع ${s} مجاناً!`, wt:"👛 ربط محفظة TON", ws:a=>`المحفظة المحفوظة: ${a}`, wo:"✅ تم ربط وحفظ المحفظة" },
-      en: { btn:"🌐 EN ▾", m:"⛏️ Mining", t:"✅ Tasks", r:"👥 Referrals", w:"👛 Wallet", hi:n=>`Welcome, ${n}`, lt:(l,n)=>`Level ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} to next level`, lmax:"👑 Max level reached!", mr:(r,s)=>`Cycle reward: ${r} ${s}`, mn:"⛏️ Claim Reward", mw:t=>`⏳ Next in ${t}`, mo:(r,s)=>`🎉 Collected ${r} ${s}!`, nt:"No tasks available", d:"Daily", o:"Once", tv:"TG Verify", dn:"✅ Completed & claimed", op:"🔗 Open Task", vc:"✔️ Verify & Claim", co:"✔️ Claim", of:"⚠️ Open the task first, then tap Verify & Claim.", to:(r,s)=>`✅ Verified! +${r} ${s} added.`, rh:"🎁 Invite friends & earn rewards", rcl:"Referrals", rbl:"Per Referral", rt:(v,s)=>`Total earned: ${v} ${s}`, ri:(v,s)=>`Friend also gets +${v} ${s}!`, rlt:"🔗 Your Referral Link", rle:"Link unavailable", cb:"📋 Copy", sb:"📤 Share", cp:"✅ Link copied!", cm:"Copy manually above.", sh:s=>`Join me and earn ${s} free!`, wt:"👛 Connect TON Wallet", ws:a=>`Saved: ${a}`, wo:"✅ Wallet connected" },
-      ru: { btn:"🌐 RU ▾", m:"⛏️ Майнинг", t:"✅ Задания", r:"👥 Друзья", w:"👛 Кошелёк", hi:n=>`Привет, ${n}`, lt:(l,n)=>`Уровень ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} до след. уровня`, lmax:"👑 Максимальный уровень!", mr:(r,s)=>`Награда: ${r} ${s}`, mn:"⛏️ Собрать награду", mw:t=>`⏳ Через ${t}`, mo:(r,s)=>`🎉 Получено ${r} ${s}!`, nt:"Нет доступных заданий", d:"Ежедневно", o:"Разовое", tv:"Проверка TG", dn:"✅ Выполнено", op:"🔗 Открыть", vc:"✔️ Проверить", co:"✔️ Получить", of:"⚠️ Сначала откройте задание.", to:(r,s)=>`✅ Проверено! +${r} ${s}`, rh:"🎁 Приглашайте друзей", rcl:"Рефералы", rbl:"За друга", rt:(v,s)=>`Всего заработано: ${v} ${s}`, ri:(v,s)=>`Друг также получит +${v} ${s}!`, rlt:"🔗 Ваша ссылка", rle:"Ошибка ссылки", cb:"📋 Копировать", sb:"📤 Поделиться", cp:"✅ Скопировано!", cm:"Скопируйте вручную.", sh:s=>`Собирай ${s} бесплатно!`, wt:"👛 Кошелёк TON", ws:a=>`Кошелёк: ${a}`, wo:"✅ Кошелёк подключён" }
+      ar: { btn:"🌐 AR ▾", m:"⛏️ التعدين", t:"✅ المهام", r:"👥 الإحالات", w:"👛 المحفظة", hi:n=>`أهلاً بك يا ${n}`, lt:(l,n)=>`المستوى ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} للمستوى التالي`, lmax:"👑 وصلت إلى أعلى مستوى!", lmt:"🏆 تفاصيل مستويات التعدين", lmr:(m,s)=>`الرصيد: ${m}+ ${s}`, mr:(r,s)=>`مكافأة الدورة: ${r} ${s}`, mn:"⛏️ اجمع المكافأة الآن", mw:t=>`⏳ متاح بعد ${t}`, mo:(r,s)=>`🎉 تم جمع ${r} ${s}!`, nt:"لا توجد مهام متاحة حالياً", d:"يومي", o:"مرة واحدة", tv:"تحقق تيليجرام", dn:"✅ تم إنجاز المهمة واستلام المكافأة", op:"🔗 افتح المهمة", vc:"✔️ تحقق واستلام", co:"✔️ استلام المكافأة", of:"⚠️ افتح المهمة أولاً ثم اضغط تحقق واستلام.", to:(r,s)=>`✅ تم التحقق وإضافة ${r} ${s}!`, rh:"🎁 ادعُ أصدقاءك واكسب المكافآت", rcl:"عدد الإحالات", rbl:"مكافأة كل إحالة", rt:(v,s)=>`إجمالي أرباح الإحالات: ${v} ${s}`, ri:(v,s)=>`كما يحصل صديقك على +${v} ${s} عند التسجيل!`, rlt:"🔗 رابط الإحالة الخاص بك", rle:"تعذّر جلب الرابط", cb:"📋 نسخ الرابط", sb:"📤 مشاركة", cp:"✅ تم نسخ الرابط!", cm:"انسخ الرابط يدوياً.", sh:s=>`انضم معي واجمع ${s} مجاناً!`, wt:"👛 ربط محفظة TON", ws:a=>`المحفظة المحفوظة: ${a}`, wo:"✅ تم ربط وحفظ المحفظة" },
+      en: { btn:"🌐 EN ▾", m:"⛏️ Mining", t:"✅ Tasks", r:"👥 Referrals", w:"👛 Wallet", hi:n=>`Welcome, ${n}`, lt:(l,n)=>`Level ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} to next level`, lmax:"👑 Max level reached!", lmt:"🏆 Mining Levels", lmr:(m,s)=>`Min: ${m}+ ${s}`, mr:(r,s)=>`Cycle reward: ${r} ${s}`, mn:"⛏️ Claim Reward", mw:t=>`⏳ Next in ${t}`, mo:(r,s)=>`🎉 Collected ${r} ${s}!`, nt:"No tasks available", d:"Daily", o:"Once", tv:"TG Verify", dn:"✅ Completed & claimed", op:"🔗 Open Task", vc:"✔️ Verify & Claim", co:"✔️ Claim", of:"⚠️ Open the task first, then tap Verify & Claim.", to:(r,s)=>`✅ Verified! +${r} ${s} added.`, rh:"🎁 Invite friends & earn rewards", rcl:"Referrals", rbl:"Per Referral", rt:(v,s)=>`Total earned: ${v} ${s}`, ri:(v,s)=>`Friend also gets +${v} ${s}!`, rlt:"🔗 Your Referral Link", rle:"Link unavailable", cb:"📋 Copy", sb:"📤 Share", cp:"✅ Link copied!", cm:"Copy manually above.", sh:s=>`Join me and earn ${s} free!`, wt:"👛 Connect TON Wallet", ws:a=>`Saved: ${a}`, wo:"✅ Wallet connected" },
+      ru: { btn:"🌐 RU ▾", m:"⛏️ Майнинг", t:"✅ Задания", r:"👥 Друзья", w:"👛 Кошелёк", hi:n=>`Привет, ${n}`, lt:(l,n)=>`Уровень ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} до след. уровня`, lmax:"👑 Максимальный уровень!", lmt:"🏆 Уровни майнинга", lmr:(m,s)=>`От ${m} ${s}`, mr:(r,s)=>`Награда: ${r} ${s}`, mn:"⛏️ Собрать награду", mw:t=>`⏳ Через ${t}`, mo:(r,s)=>`🎉 Получено ${r} ${s}!`, nt:"Нет доступных заданий", d:"Ежедневно", o:"Разовое", tv:"Проверка TG", dn:"✅ Выполнено", op:"🔗 Открыть", vc:"✔️ Проверить", co:"✔️ Получить", of:"⚠️ Сначала откройте задание.", to:(r,s)=>`✅ Проверено! +${r} ${s}`, rh:"🎁 Приглашайте друзей", rcl:"Рефералы", rbl:"За друга", rt:(v,s)=>`Всего заработано: ${v} ${s}`, ri:(v,s)=>`Друг также получит +${v} ${s}!`, rlt:"🔗 Ваша ссылка", rle:"Ошибка ссылки", cb:"📋 Копировать", sb:"📤 Поделиться", cp:"✅ Скопировано!", cm:"Скопируйте вручную.", sh:s=>`Собирай ${s} бесплатно!`, wt:"👛 Кошелёк TON", ws:a=>`Кошелёк: ${a}`, wo:"✅ Кошелёк подключён" }
     };
 
     const tr = (k,...a) => typeof i18n[lang][k]==="function" ? i18n[lang][k](...a) : i18n[lang][k];
@@ -153,6 +185,13 @@
       [["nav-mine","m"],["nav-tasks","t"],["nav-ref","r"],["nav-wallet","w"],["refHeaderTitle","rh"],["refCountLbl","rcl"],["refBonusLbl","rbl"],["refLinkTitle","rlt"],["copyRefBtn","cb"],["shareRefBtn","sb"],["walletTitle","wt"]].forEach(([id,k])=>document.getElementById(id).textContent=tr(k));
       if(st.me) renderMe(st.me); if(st.tasks.length) renderTasks(st.tasks);
     }
+    function openLvlModal(){
+      const curL=st.me?.level?.level||1, base=st.me?Math.round(st.me.miningReward/(st.me.level?.multiplier||1)):50;
+      document.getElementById("lvlModalTitle").textContent=tr("lmt");
+      document.getElementById("lvlModalBody").innerHTML=lvls.map(x=>`<div class="lvl-item ${x.level===curL?"cur":""}"><div><b>${x.level}. ${lvlNames[lang][x.key]}</b><div style="font-size:11px;color:var(--mut)">${tr("lmr",x.min,st.symbol)}</div></div><div style="text-align:end;color:#fbbf24;font-weight:800">⚡ ${x.mult}x<div style="font-size:11px;color:var(--ok)">+${Math.round(base*x.mult)} ${st.symbol}</div></div></div>`).join("");
+      document.getElementById("lvlModal").classList.add("open");
+    }
+    function closeLvlModal(){ document.getElementById("lvlModal").classList.remove("open"); }
     function toast(msg,type="ok"){ const e=document.getElementById("toast"); e.textContent=msg; e.className="toast "+type; setTimeout(()=>e.className="toast",3500); }
     async function api(u,o={}){ const r=await fetch(u,{...o,headers:{"Content-Type":"application/json","x-telegram-init-data":initData,...(o.headers||{})}}); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error||"Error"); return d; }
     function switchTab(n,b){ document.querySelectorAll(".section").forEach(s=>s.classList.remove("active")); document.querySelectorAll(".nav button").forEach(x=>x.classList.remove("active")); document.getElementById("tab-"+n).classList.add("active"); b.classList.add("active"); if(n==="tasks") loadTasks(); }
@@ -162,6 +201,7 @@
       st.me=d; st.symbol=d.tokenSymbol; st.canMine=d.user.canMine; st.sec=d.user.secondsUntilNextMine;
       document.getElementById("tokenLabel").textContent=`${d.tokenName} (${d.tokenSymbol})`;
       document.getElementById("balanceText").textContent=`${d.user.balance} ${d.tokenSymbol}`;
+      document.getElementById("coinSym").textContent=d.tokenSymbol;
       document.getElementById("welcomeText").textContent=tr("hi",d.user.firstName);
       document.getElementById("mineInfo").textContent=tr("mr",d.miningReward,d.tokenSymbol);
       if(d.level){
