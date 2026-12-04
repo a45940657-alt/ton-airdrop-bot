@@ -13,19 +13,24 @@ declare global {
 }
 
 function getChannelUsername(): string {
-  return (process.env.TELEGRAM_CHANNEL_USERNAME || "").trim().replace(/^@/, "");
+  return (process.env.TELEGRAM_CHANNEL_USERNAME || "")
+    .trim()
+    .replace(/^https?:\/\/t\.me\//i, "")
+    .replace(/^@/, "")
+    .split("/")[0];
 }
 
 function extractTaskChannel(task: any): string {
+  if (task.id === "join_channel") {
+    const envChannel = getChannelUsername();
+    if (envChannel) return envChannel;
+  }
   if (task.channel_username) {
     return String(task.channel_username).trim().replace(/^@/, "");
   }
   if (task.url) {
     const match = String(task.url).match(/t\.me\/([a-zA-Z0-9_]+)/i);
     if (match) return match[1];
-  }
-  if (task.id === "join_channel") {
-    return getChannelUsername();
   }
   return "";
 }
@@ -63,11 +68,16 @@ async function isUserInChannel(userId: number, channelUsername: string): Promise
     const resp = await fetch(url);
     const data = (await resp.json()) as {
       ok: boolean;
+      description?: string;
       result?: { status?: string };
     };
-    if (!data.ok || !data.result?.status) return false;
+    if (!data.ok || !data.result?.status) {
+      console.error("getChatMember failed:", channelUsername, data.description);
+      return false;
+    }
     return ["member", "administrator", "creator"].includes(data.result.status);
-  } catch {
+  } catch (err) {
+    console.error("getChatMember error:", err);
     return false;
   }
 }
@@ -250,4 +260,4 @@ export function createServer() {
   });
 
   return app;
-    }
+                }
