@@ -12,6 +12,23 @@ declare global {
   }
 }
 
+let cachedBotUsername = "";
+
+async function getBotUsername(): Promise<string> {
+  if (cachedBotUsername) return cachedBotUsername;
+  try {
+    const resp = await fetch(`https://api.telegram.org/bot${config.botToken}/getMe`);
+    const data = (await resp.json()) as {
+      ok: boolean;
+      result?: { username?: string };
+    };
+    if (data.ok && data.result?.username) {
+      cachedBotUsername = data.result.username;
+    }
+  } catch {}
+  return cachedBotUsername;
+}
+
 function getChannelUsername(): string {
   return (process.env.TELEGRAM_CHANNEL_USERNAME || "")
     .trim()
@@ -110,7 +127,7 @@ export function createServer() {
     next();
   });
 
-  app.get("/api/me", (req, res) => {
+  app.get("/api/me", async (req, res) => {
     const uid = req.telegramUser!.id;
     const user = db
       .prepare("SELECT * FROM users WHERE telegram_id = ?")
@@ -119,6 +136,7 @@ export function createServer() {
       .prepare("SELECT COUNT(*) as total FROM users WHERE referrer_id = ?")
       .get(uid) as { total: number };
 
+    const botUsername = await getBotUsername();
     const now = Math.floor(Date.now() / 1000);
     const nextMineAt = user.last_mine_at + config.miningCooldownSeconds;
 
@@ -127,6 +145,9 @@ export function createServer() {
       tokenSymbol: config.tokenSymbol,
       miningReward: config.miningReward,
       miningCooldownSeconds: config.miningCooldownSeconds,
+      botUsername,
+      referralBonusInviter: config.referralBonusInviter,
+      referralBonusInvitee: config.referralBonusInvitee,
       user: {
         id: user.telegram_id,
         firstName: user.first_name,
@@ -260,4 +281,4 @@ export function createServer() {
   });
 
   return app;
-                }
+      }
