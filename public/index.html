@@ -7,151 +7,173 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://unpkg.com/@tonconnect/ui@latest/dist/tonconnect-ui.min.js"></script>
   <style>
-    :root {
-      --bg: #0b1120;
-      --card: #131c31;
-      --border: #1e293b;
-      --primary: #0098ea;
-      --success: #10b981;
-      --danger: #ef4444;
-      --text: #f8fafc;
-      --muted: #94a3b8;
-    }
-    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
-    body {
-      margin: 0; padding: 16px 16px 84px;
-      background: var(--bg); color: var(--text);
-    }
-    .header {
-      position: relative;
-      background: linear-gradient(135deg, #0f172a, #1e293b);
-      border: 1px solid var(--border);
-      border-radius: 16px;
-      padding: 16px;
-      margin-bottom: 16px;
-      text-align: center;
-    }
-    .lang-wrap {
-      position: absolute; top: 12px; inset-inline-end: 12px; z-index: 50;
-    }
-    .lang-btn {
-      background: #1e293b; color: var(--text);
-      border: 1px solid #334155; border-radius: 999px;
-      padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
-    }
-    .lang-menu {
-      display: none; position: absolute; top: 34px; inset-inline-end: 0;
-      min-width: 135px; background: #0f172a;
-      border: 1px solid #334155; border-radius: 12px;
-      box-shadow: 0 10px 25px rgba(0,0,0,0.45);
-      overflow: hidden;
-    }
-    .lang-menu.open { display: block; }
-    .lang-opt {
-      width: 100%; background: none; border: none; color: var(--text);
-      padding: 10px 12px; font-size: 13px; font-weight: 600;
-      text-align: start; cursor: pointer; display: flex; justify-content: space-between;
-    }
-    .lang-opt:hover, .lang-opt.active { background: #1e293b; color: var(--primary); }
-
-    .token-badge { font-size: 13px; color: var(--primary); font-weight: 600; }
-    .balance { font-size: 30px; font-weight: 800; margin: 6px 0; }
-    .welcome { font-size: 13px; color: var(--muted); }
-
-    .section { display: none; }
-    .section.active { display: block; }
-
-    .card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 14px;
-      margin-bottom: 12px;
-    }
-    .mine-box { text-align: center; padding: 24px 16px; }
-    .btn {
-      width: 100%; padding: 12px 16px; border: none; border-radius: 12px;
-      font-size: 15px; font-weight: 700; cursor: pointer; color: #fff;
-      background: var(--primary); transition: 0.2s;
-    }
-    .btn:disabled { opacity: 0.55; cursor: not-allowed; }
-    .btn-outline {
-      background: transparent; border: 1px solid var(--primary); color: var(--primary);
-    }
-    .btn-success { background: var(--success); }
-
-    .task-card {
-      background: var(--card);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 14px;
-      margin-bottom: 12px;
-    }
-    .task-top {
-      display: flex; justify-content: space-between; align-items: flex-start; gap: 8px;
-      margin-bottom: 10px;
-    }
-    .task-title { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
-    .task-meta { display: flex; flex-wrap: wrap; gap: 6px; font-size: 12px; }
-    .pill {
-      background: #1e293b; color: var(--muted);
-      padding: 2px 8px; border-radius: 999px;
-    }
-    .pill-verify { background: rgba(0, 152, 234, 0.15); color: #38bdf8; }
-    .task-reward {
-      font-size: 14px; font-weight: 800; color: #fbbf24; white-space: nowrap;
-    }
-    .task-actions {
-      display: flex; gap: 8px; margin-top: 10px;
-    }
-    .task-actions .btn { padding: 10px 12px; font-size: 13px; }
-    .done-badge {
-      display: inline-block; width: 100%; text-align: center;
-      padding: 9px; border-radius: 10px; font-size: 13px; font-weight: 700;
-      background: rgba(16, 185, 129, 0.15); color: var(--success);
-    }
-
-    .stats-grid {
-      display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px;
-    }
-    .stat-box {
-      background: #0f172a; border: 1px solid var(--border);
-      border-radius: 12px; padding: 12px; text-align: center;
-    }
-    .stat-val { font-size: 22px; font-weight: 800; color: #fbbf24; }
-    .stat-lbl { font-size: 12px; color: var(--muted); margin-top: 4px; }
-    .ref-link-box {
-      background: #0f172a; border: 1px solid var(--border);
-      border-radius: 10px; padding: 10px; font-size: 12px;
-      color: var(--primary); word-break: break-all; direction: ltr; text-align: left;
-      margin: 10px 0;
-    }
-
-    .toast {
-      position: fixed; top: 14px; left: 16px; right: 16px;
-      padding: 12px 14px; border-radius: 12px; font-size: 13px; font-weight: 600;
-      z-index: 999; display: none; text-align: center;
-      box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-    }
-    .toast.error { background: var(--danger); color: #fff; display: block; }
-    .toast.ok { background: var(--success); color: #fff; display: block; }
-
-    .nav {
-      position: fixed; bottom: 0; left: 0; right: 0;
-      background: #0f172a; border-top: 1px solid var(--border);
-      display: flex; justify-content: space-around; padding: 8px 4px;
-    }
-    .nav button {
-      background: none; border: none; color: var(--muted);
-      font-size: 12px; font-weight: 600; padding: 6px 8px; cursor: pointer;
-    }
-    .nav button.active { color: var(--primary); }
+    :root { --bg:#0b1120; --card:#131c31; --bd:#1e293b; --pri:#0098ea; --ok:#10b981; --err:#ef4444; --txt:#f8fafc; --mut:#94a3b8; }
+    * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
+    body { margin:0; padding:16px 16px 84px; background:var(--bg); color:var(--txt); }
+    .header { position:relative; background:linear-gradient(135deg,#0f172a,#1e293b); border:1px solid var(--bd); border-radius:16px; padding:16px; margin-bottom:16px; text-align:center; }
+    .lang-wrap { position:absolute; top:12px; inset-inline-end:12px; z-index:50; }
+    .lang-btn { background:#1e293b; color:var(--txt); border:1px solid #334155; border-radius:999px; padding:5px 10px; font-size:12px; font-weight:700; cursor:pointer; }
+    .lang-menu { display:none; position:absolute; top:34px; inset-inline-end:0; min-width:130px; background:#0f172a; border:1px solid #334155; border-radius:12px; box-shadow:0 10px 25px rgba(0,0,0,.5); overflow:hidden; }
+    .lang-menu.open { display:block; }
+    .lang-opt { width:100%; background:none; border:none; color:var(--txt); padding:10px 12px; font-size:13px; font-weight:600; text-align:start; cursor:pointer; display:flex; justify-content:space-between; }
+    .lang-opt.active { background:#1e293b; color:var(--pri); }
+    .token-badge { font-size:13px; color:var(--pri); font-weight:600; }
+    .balance { font-size:30px; font-weight:800; margin:6px 0; }
+    .welcome { font-size:13px; color:var(--mut); }
+    .section { display:none; } .section.active { display:block; }
+    .card,.task-card { background:var(--card); border:1px solid var(--bd); border-radius:14px; padding:14px; margin-bottom:12px; }
+    .mine-box { text-align:center; padding:24px 16px; }
+    .btn { width:100%; padding:12px 16px; border:none; border-radius:12px; font-size:15px; font-weight:700; cursor:pointer; color:#fff; background:var(--pri); }
+    .btn:disabled { opacity:.55; cursor:not-allowed; }
+    .btn-outline { background:transparent; border:1px solid var(--pri); color:var(--pri); }
+    .btn-success { background:var(--ok); }
+    .task-top { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:10px; }
+    .task-title { font-size:15px; font-weight:700; margin-bottom:4px; }
+    .task-meta { display:flex; flex-wrap:wrap; gap:6px; font-size:12px; }
+    .pill { background:#1e293b; color:var(--mut); padding:2px 8px; border-radius:999px; }
+    .pill-v { background:rgba(0,152,234,.15); color:#38bdf8; }
+    .task-reward { font-size:14px; font-weight:800; color:#fbbf24; white-space:nowrap; }
+    .task-actions { display:flex; gap:8px; margin-top:10px; }
+    .task-actions .btn { padding:10px 12px; font-size:13px; }
+    .done-badge { text-align:center; padding:9px; border-radius:10px; font-size:13px; font-weight:700; background:rgba(16,185,129,.15); color:var(--ok); }
+    .stats-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
+    .stat-box { background:#0f172a; border:1px solid var(--bd); border-radius:12px; padding:12px; text-align:center; }
+    .stat-val { font-size:20px; font-weight:800; color:#fbbf24; }
+    .stat-lbl { font-size:12px; color:var(--mut); margin-top:4px; }
+    .ref-box { background:#0f172a; border:1px solid var(--bd); border-radius:10px; padding:10px; font-size:12px; color:var(--pri); word-break:break-all; direction:ltr; text-align:left; margin:10px 0; }
+    .toast { position:fixed; top:14px; left:16px; right:16px; padding:12px 14px; border-radius:12px; font-size:13px; font-weight:600; z-index:999; display:none; text-align:center; }
+    .toast.error { background:var(--err); color:#fff; display:block; } .toast.ok { background:var(--ok); color:#fff; display:block; }
+    .nav { position:fixed; bottom:0; left:0; right:0; background:#0f172a; border-top:1px solid var(--bd); display:flex; justify-content:space-around; padding:8px 4px; }
+    .nav button { background:none; border:none; color:var(--mut); font-size:12px; font-weight:600; padding:6px 8px; cursor:pointer; }
+    .nav button.active { color:var(--pri); }
   </style>
 </head>
 <body>
   <div id="toast" class="toast"></div>
-
   <div class="header">
     <div class="lang-wrap">
-      <button id="langBtn" class="lang-btn" onclick="toggleLangMenu(event)">🌐 AR</button>
-      <div id="langMenu" class="lang-menu
+      <button id="langBtn" class="lang-btn" onclick="toggleMenu(event)">🌐 AR ▾</button>
+      <div id="langMenu" class="lang-menu">
+        <button class="lang-opt" data-lang="ar" onclick="setLang('ar')"><span>العربية</span><span class="chk"></span></button>
+        <button class="lang-opt" data-lang="en" onclick="setLang('en')"><span>English</span><span class="chk"></span></button>
+        <button class="lang-opt" data-lang="ru" onclick="setLang('ru')"><span>Русский</span><span class="chk"></span></button>
+      </div>
+    </div>
+    <div id="tokenLabel" class="token-badge">TempCoin (TEMP)</div>
+    <div id="balanceText" class="balance">0 TEMP</div>
+    <div id="welcomeText" class="welcome">...</div>
+  </div>
+
+  <div id="tab-mine" class="section active">
+    <div class="card mine-box">
+      <div style="font-size:42px;margin-bottom:8px;">⛏️</div>
+      <div id="mineInfo" style="color:var(--mut);font-size:14px;margin-bottom:16px;"></div>
+      <button id="mineBtn" class="btn" onclick="doMine()"></button>
+    </div>
+  </div>
+
+  <div id="tab-tasks" class="section"><div id="tasksList"></div></div>
+
+  <div id="tab-ref" class="section">
+    <div class="card">
+      <div id="refHeaderTitle" style="font-weight:700;font-size:16px;margin-bottom:12px;"></div>
+      <div class="stats-grid">
+        <div class="stat-box"><div id="refCountVal" class="stat-val">0</div><div id="refCountLbl" class="stat-lbl"></div></div>
+        <div class="stat-box"><div id="refBonusVal" class="stat-val">+0</div><div id="refBonusLbl" class="stat-lbl"></div></div>
+      </div>
+      <div id="refTotalEarned" style="font-size:13px;color:var(--mut);text-align:center;margin-bottom:6px;"></div>
+      <div id="refInviteeNote" style="font-size:12px;color:var(--ok);text-align:center;"></div>
+    </div>
+    <div class="card">
+      <div id="refLinkTitle" style="font-weight:700;margin-bottom:6px;"></div>
+      <div id="refLinkBox" class="ref-box">...</div>
+      <div class="task-actions">
+        <button id="copyRefBtn" class="btn btn-outline" onclick="copyRefLink()"></button>
+        <button id="shareRefBtn" class="btn" onclick="shareRefLink()"></button>
+      </div>
+    </div>
+  </div>
+
+  <div id="tab-wallet" class="section">
+    <div class="card">
+      <div id="walletTitle" style="font-weight:700;margin-bottom:10px;"></div>
+      <div id="ton-connect"></div>
+      <div id="walletAddr" style="margin-top:10px;font-size:12px;color:var(--mut);word-break:break-all;"></div>
+    </div>
+  </div>
+
+  <div class="nav">
+    <button id="nav-mine" class="active" onclick="switchTab('mine',this)"></button>
+    <button id="nav-tasks" onclick="switchTab('tasks',this)"></button>
+    <button id="nav-ref" onclick="switchTab('ref',this)"></button>
+    <button id="nav-wallet" onclick="switchTab('wallet',this)"></button>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp; if (tg) { tg.ready(); tg.expand(); }
+    const initData = tg?.initData || "";
+    const sl = localStorage.getItem("app_lang");
+    let lang = ["ar","en","ru"].includes(sl) ? sl : "ar";
+    let st = { symbol:"TEMP", sec:0, canMine:false, refLink:"", me:null, tasks:[] }, timer = null;
+
+    const i18n = {
+      ar: { btn:"🌐 AR ▾", m:"⛏️ التعدين", t:"✅ المهام", r:"👥 الإحالات", w:"👛 المحفظة", hi:n=>`أهلاً بك يا ${n}`, mr:(r,s)=>`مكافأة الدورة: ${r} ${s}`, mn:"⛏️ اجمع المكافأة الآن", mw:t=>`⏳ متاح بعد ${t}`, mo:(r,s)=>`🎉 تم جمع ${r} ${s}!`, nt:"لا توجد مهام متاحة حالياً", d:"يومي", o:"مرة واحدة", tv:"تحقق تيليجرام", dn:"✅ تم إنجاز المهمة واستلام المكافأة", op:"🔗 افتح المهمة", vc:"✔️ تحقق واستلام", co:"✔️ استلام المكافأة", of:"⚠️ افتح المهمة أولاً ثم اضغط تحقق واستلام.", to:(r,s)=>`✅ تم التحقق وإضافة ${r} ${s}!`, rh:"🎁 ادعُ أصدقاءك واكسب المكافآت", rcl:"عدد الإحالات", rbl:"مكافأة كل إحالة", rt:(v,s)=>`إجمالي أرباح الإحالات: ${v} ${s}`, ri:(v,s)=>`كما يحصل صديقك على +${v} ${s} عند التسجيل!`, rlt:"🔗 رابط الإحالة الخاص بك", rle:"تعذّر جلب الرابط", cb:"📋 نسخ الرابط", sb:"📤 مشاركة", cp:"✅ تم نسخ الرابط!", cm:"انسخ الرابط يدوياً.", sh:s=>`انضم معي واجمع ${s} مجاناً!`, wt:"👛 ربط محفظة TON", ws:a=>`المحفظة المحفوظة: ${a}`, wo:"✅ تم ربط وحفظ المحفظة" },
+      en: { btn:"🌐 EN ▾", m:"⛏️ Mining", t:"✅ Tasks", r:"👥 Referrals", w:"👛 Wallet", hi:n=>`Welcome, ${n}`, mr:(r,s)=>`Cycle reward: ${r} ${s}`, mn:"⛏️ Claim Reward", mw:t=>`⏳ Next in ${t}`, mo:(r,s)=>`🎉 Collected ${r} ${s}!`, nt:"No tasks available", d:"Daily", o:"Once", tv:"TG Verify", dn:"✅ Completed & claimed", op:"🔗 Open Task", vc:"✔️ Verify & Claim", co:"✔️ Claim", of:"⚠️ Open the task first, then tap Verify & Claim.", to:(r,s)=>`✅ Verified! +${r} ${s} added.`, rh:"🎁 Invite friends & earn rewards", rcl:"Referrals", rbl:"Per Referral", rt:(v,s)=>`Total earned: ${v} ${s}`, ri:(v,s)=>`Friend also gets +${v} ${s}!`, rlt:"🔗 Your Referral Link", rle:"Link unavailable", cb:"📋 Copy", sb:"📤 Share", cp:"✅ Link copied!", cm:"Copy manually above.", sh:s=>`Join me and earn ${s} free!`, wt:"👛 Connect TON Wallet", ws:a=>`Saved: ${a}`, wo:"✅ Wallet connected" },
+      ru: { btn:"🌐 RU ▾", m:"⛏️ Майнинг", t:"✅ Задания", r:"👥 Друзья", w:"👛 Кошелёк", hi:n=>`Привет, ${n}`, mr:(r,s)=>`Награда: ${r} ${s}`, mn:"⛏️ Собрать награду", mw:t=>`⏳ Через ${t}`, mo:(r,s)=>`🎉 Получено ${r} ${s}!`, nt:"Нет доступных заданий", d:"Ежедневно", o:"Разовое", tv:"Проверка TG", dn:"✅ Выполнено", op:"🔗 Открыть", vc:"✔️ Проверить", co:"✔️ Получить", of:"⚠️ Сначала откройте задание.", to:(r,s)=>`✅ Проверено! +${r} ${s}`, rh:"🎁 Приглашайте друзей", rcl:"Рефералы", rbl:"За друга", rt:(v,s)=>`Всего заработано: ${v} ${s}`, ri:(v,s)=>`Друг также получит +${v} ${s}!`, rlt:"🔗 Ваша ссылка", rle:"Ошибка ссылки", cb:"📋 Копировать", sb:"📤 Поделиться", cp:"✅ Скопировано!", cm:"Скопируйте вручную.", sh:s=>`Собирай ${s} бесплатно!`, wt:"👛 Кошелёк TON", ws:a=>`Кошелёк: ${a}`, wo:"✅ Кошелёк подключён" }
+    };
+
+    const tr = (k,...a) => typeof i18n[lang][k]==="function" ? i18n[lang][k](...a) : i18n[lang][k];
+    function toggleMenu(e){ e.stopPropagation(); document.getElementById("langMenu").classList.toggle("open"); }
+    document.addEventListener("click", ()=>document.getElementById("langMenu").classList.remove("open"));
+    function setLang(l){ lang=l; localStorage.setItem("app_lang",l); document.getElementById("langMenu").classList.remove("open"); applyLang(); }
+    function applyLang(){
+      document.documentElement.lang=lang; document.documentElement.dir=lang==="ar"?"rtl":"ltr";
+      document.getElementById("langBtn").textContent=tr("btn");
+      document.querySelectorAll(".lang-opt").forEach(o=>{ const c=o.dataset.lang===lang; o.classList.toggle("active",c); o.querySelector(".chk").textContent=c?"✓":""; });
+      [["nav-mine","m"],["nav-tasks","t"],["nav-ref","r"],["nav-wallet","w"],["refHeaderTitle","rh"],["refCountLbl","rcl"],["refBonusLbl","rbl"],["refLinkTitle","rlt"],["copyRefBtn","cb"],["shareRefBtn","sb"],["walletTitle","wt"]].forEach(([id,k])=>document.getElementById(id).textContent=tr(k));
+      if(st.me) renderMe(st.me); if(st.tasks.length) renderTasks(st.tasks);
+    }
+    function toast(msg,type="ok"){ const e=document.getElementById("toast"); e.textContent=msg; e.className="toast "+type; setTimeout(()=>e.className="toast",3500); }
+    async function api(u,o={}){ const r=await fetch(u,{...o,headers:{"Content-Type":"application/json","x-telegram-init-data":initData,...(o.headers||{})}}); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error||"Error"); return d; }
+    function switchTab(n,b){ document.querySelectorAll(".section").forEach(s=>s.classList.remove("active")); document.querySelectorAll(".nav button").forEach(x=>x.classList.remove("active")); document.getElementById("tab-"+n).classList.add("active"); b.classList.add("active"); if(n==="tasks") loadTasks(); }
+    const fmt = s => [s/3600,(s%3600)/60,s%60].map(v=>String(Math.floor(v)).padStart(2,"0")).join(":");
+    function updMine(){ const b=document.getElementById("mineBtn"); if(st.canMine||st.sec<=0){b.disabled=false;b.textContent=tr("mn");}else{b.disabled=true;b.textContent=tr("mw",fmt(st.sec));} }
+    function renderMe(d){
+      st.me=d; st.symbol=d.tokenSymbol; st.canMine=d.user.canMine; st.sec=d.user.secondsUntilNextMine;
+      document.getElementById("tokenLabel").textContent=`${d.tokenName} (${d.tokenSymbol})`;
+      document.getElementById("balanceText").textContent=`${d.user.balance} ${d.tokenSymbol}`;
+      document.getElementById("welcomeText").textContent=tr("hi",d.user.firstName);
+      document.getElementById("mineInfo").textContent=tr("mr",d.miningReward,d.tokenSymbol);
+      const ib=d.referralBonusInviter||0, ie=d.referralBonusInvitee||0, rf=d.user.referrals||0;
+      document.getElementById("refCountVal").textContent=rf;
+      document.getElementById("refBonusVal").textContent=`+${ib} ${d.tokenSymbol}`;
+      document.getElementById("refTotalEarned").textContent=tr("rt",rf*ib,d.tokenSymbol);
+      document.getElementById("refInviteeNote").textContent=ie>0?tr("ri",ie,d.tokenSymbol):"";
+      st.refLink=d.botUsername?`https://t.me/${d.botUsername}?start=ref_${d.user.id}`:"";
+      document.getElementById("refLinkBox").textContent=st.refLink||tr("rle");
+      if(d.user.tonWallet) document.getElementById("walletAddr").textContent=tr("ws",d.user.tonWallet);
+      updMine();
+    }
+    async function loadMe(){ try{ renderMe(await api("/api/me")); if(timer)clearInterval(timer); timer=setInterval(()=>{if(st.sec>0){st.sec--;if(st.sec===0)st.canMine=true;updMine();}},1000); }catch(e){toast(e.message,"error");} }
+    async function copyRefLink(){ if(!st.refLink)return; try{await navigator.clipboard.writeText(st.refLink);toast(tr("cp"));}catch{toast(tr("cm"),"error");} }
+    function shareRefLink(){ if(!st.refLink)return; const u=`https://t.me/share/url?url=${encodeURIComponent(st.refLink)}&text=${encodeURIComponent(tr("sh",st.symbol))}`; tg?.openTelegramLink?tg.openTelegramLink(u):window.open(u,"_blank"); }
+    async function doMine(){ try{ const r=await api("/api/mine",{method:"POST"}); toast(tr("mo",r.reward,st.symbol)); await loadMe(); }catch(e){toast(e.message,"error");} }
+    function openTaskUrl(id,u){ localStorage.setItem("opened_"+id,"1"); (u.includes("t.me/")&&tg?.openTelegramLink)?tg.openTelegramLink(u):(tg?.openLink?tg.openLink(u):window.open(u,"_blank")); }
+    async function claimTask(id,hu,vt){ if(hu&&!vt&&!localStorage.getItem("opened_"+id)){toast(tr("of"),"error");return;} try{ const r=await api(`/api/tasks/${encodeURIComponent(id)}/claim`,{method:"POST"}); toast(tr("to",r.reward,st.symbol)); await Promise.all([loadMe(),loadTasks()]); }catch(e){toast(e.message,"error");} }
+    const esc = s => String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    function renderTasks(tasks){
+      st.tasks=tasks; const c=document.getElementById("tasksList");
+      if(!tasks.length){ c.innerHTML=`<div class="card" style="text-align:center;color:var(--mut);">${tr("nt")}</div>`; return; }
+      c.innerHTML=tasks.map(t=>{
+        const hu=Boolean(t.url&&t.url.trim());
+        const act=t.completed?`<div class="done-badge">${tr("dn")}</div>`:(hu?`<div class="task-actions"><button class="btn btn-outline" onclick='openTaskUrl(${JSON.stringify(t.id)},${JSON.stringify(t.url)})'>${tr("op")}</button><button class="btn btn-success" onclick='claimTask(${JSON.stringify(t.id)},true,${Boolean(t.verify_telegram)})'>${tr("vc")}</button></div>`:`<div class="task-actions"><button class="btn btn-success" onclick='claimTask(${JSON.stringify(t.id)},false,false)'>${tr("co")}</button></div>`);
+        return `<div class="task-card"><div class="task-top"><div><div class="task-title">${esc(t.title)}</div><div class="task-meta"><span class="pill">${t.type==="daily"?tr("d"):tr("o")}</span>${t.verify_telegram?`<span class="pill pill-v">${tr("tv")}</span>`:""}</div></div><div class="task-reward">+${t.reward} ${esc(st.symbol)}</div></div>${act}</div>`;
+      }).join("");
+    }
+    async function loadTasks(){ try{ renderTasks((await api("/api/tasks")).tasks); }catch(e){ document.getElementById("tasksList").innerHTML=`<div class="card" style="color:var(--err);">${esc(e.message)}</div>`; } }
+    const tc=new TON_CONNECT_UI.TonConnectUI({manifestUrl:location.origin+"/tonconnect-manifest.json",buttonRootId:"ton-connect"});
+    tc.onStatusChange(async w=>{ if(w?.account?.address){ try{ await api("/api/wallet",{method:"POST",body:JSON.stringify({address:w.account.address})}); document.getElementById("walletAddr").textContent=tr("ws",w.account.address); toast(tr("wo")); }catch(e){toast(e.message,"error");} } });
+    applyLang(); loadMe(); loadTasks();
+  </script>
+</body>
+        </html>
