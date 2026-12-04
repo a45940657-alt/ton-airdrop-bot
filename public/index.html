@@ -23,6 +23,7 @@
       background: var(--bg); color: var(--text);
     }
     .header {
+      position: relative;
       background: linear-gradient(135deg, #0f172a, #1e293b);
       border: 1px solid var(--border);
       border-radius: 16px;
@@ -30,6 +31,29 @@
       margin-bottom: 16px;
       text-align: center;
     }
+    .lang-wrap {
+      position: absolute; top: 12px; inset-inline-end: 12px; z-index: 50;
+    }
+    .lang-btn {
+      background: #1e293b; color: var(--text);
+      border: 1px solid #334155; border-radius: 999px;
+      padding: 5px 10px; font-size: 12px; font-weight: 700; cursor: pointer;
+    }
+    .lang-menu {
+      display: none; position: absolute; top: 34px; inset-inline-end: 0;
+      min-width: 135px; background: #0f172a;
+      border: 1px solid #334155; border-radius: 12px;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.45);
+      overflow: hidden;
+    }
+    .lang-menu.open { display: block; }
+    .lang-opt {
+      width: 100%; background: none; border: none; color: var(--text);
+      padding: 10px 12px; font-size: 13px; font-weight: 600;
+      text-align: start; cursor: pointer; display: flex; justify-content: space-between;
+    }
+    .lang-opt:hover, .lang-opt.active { background: #1e293b; color: var(--primary); }
+
     .token-badge { font-size: 13px; color: var(--primary); font-weight: 600; }
     .balance { font-size: 30px; font-weight: 800; margin: 6px 0; }
     .welcome { font-size: 13px; color: var(--muted); }
@@ -128,313 +152,6 @@
   <div id="toast" class="toast"></div>
 
   <div class="header">
-    <div id="tokenLabel" class="token-badge">TempCoin (TEMP)</div>
-    <div id="balanceText" class="balance">0 TEMP</div>
-    <div id="welcomeText" class="welcome">جاري التحميل...</div>
-  </div>
-
-  <!-- تبويب التعدين -->
-  <div id="tab-mine" class="section active">
-    <div class="card mine-box">
-      <div style="font-size: 42px; margin-bottom: 8px;">⛏️</div>
-      <div id="mineInfo" style="color: var(--muted); font-size: 14px; margin-bottom: 16px;">
-        اجمع مكافأة التعدين اليومية
-      </div>
-      <button id="mineBtn" class="btn" onclick="doMine()">جاري التحميل...</button>
-    </div>
-  </div>
-
-  <!-- تبويب المهام -->
-  <div id="tab-tasks" class="section">
-    <div id="tasksList">
-      <div class="card" style="text-align:center; color: var(--muted);">جاري تحميل المهام...</div>
-    </div>
-  </div>
-
-  <!-- تبويب الإحالات -->
-  <div id="tab-ref" class="section">
-    <div class="card">
-      <div style="font-weight: 700; font-size: 16px; margin-bottom: 12px;">🎁 ادعُ أصدقاءك واكسب المكافآت</div>
-      <div class="stats-grid">
-        <div class="stat-box">
-          <div id="refCountVal" class="stat-val">0</div>
-          <div class="stat-lbl">عدد الإحالات</div>
-        </div>
-        <div class="stat-box">
-          <div id="refBonusVal" class="stat-val">+0</div>
-          <div class="stat-lbl">مكافأة كل إحالة</div>
-        </div>
-      </div>
-      <div id="refTotalEarned" style="font-size: 13px; color: var(--muted); text-align: center; margin-bottom: 8px;">
-        إجمالي أرباح الإحالات: 0
-      </div>
-      <div id="refInviteeNote" style="font-size: 12px; color: var(--success); text-align: center;"></div>
-    </div>
-
-    <div class="card">
-      <div style="font-weight: 700; margin-bottom: 6px;">🔗 رابط الإحالة الخاص بك</div>
-      <div id="refLinkBox" class="ref-link-box">جاري التحميل...</div>
-      <div class="task-actions">
-        <button class="btn btn-outline" onclick="copyRefLink()">📋 نسخ الرابط</button>
-        <button class="btn" onclick="shareRefLink()">📤 مشاركة</button>
-      </div>
-    </div>
-  </div>
-
-  <!-- تبويب المحفظة -->
-  <div id="tab-wallet" class="section">
-    <div class="card">
-      <div style="font-weight: 700; margin-bottom: 10px;">👛 ربط محفظة TON</div>
-      <div id="ton-connect"></div>
-      <div id="walletAddr" style="margin-top: 10px; font-size: 12px; color: var(--muted); word-break: break-all;"></div>
-    </div>
-  </div>
-
-  <div class="nav">
-    <button class="active" onclick="switchTab('mine', this)">⛏️ التعدين</button>
-    <button onclick="switchTab('tasks', this)">✅ المهام</button>
-    <button onclick="switchTab('ref', this)">👥 الإحالات</button>
-    <button onclick="switchTab('wallet', this)">👛 المحفظة</button>
-  </div>
-
-  <script>
-    const tg = window.Telegram?.WebApp;
-    if (tg) { tg.ready(); tg.expand(); }
-
-    const initData = tg?.initData || "";
-    let state = { symbol: "TEMP", secondsLeft: 0, canMine: false, refLink: "" };
-    let mineTimer = null;
-
-    function showToast(msg, type = "ok") {
-      const el = document.getElementById("toast");
-      el.textContent = msg;
-      el.className = "toast " + type;
-      setTimeout(() => { el.className = "toast"; }, 3500);
-    }
-
-    async function api(url, options = {}) {
-      const res = await fetch(url, {
-        ...options,
-        headers: {
-          "Content-Type": "application/json",
-          "x-telegram-init-data": initData,
-          ...(options.headers || {})
-        }
-      });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error || "حدث خطأ غير متوقع");
-      return data;
-    }
-
-    function switchTab(name, btn) {
-      document.querySelectorAll(".section").forEach(s => s.classList.remove("active"));
-      document.querySelectorAll(".nav button").forEach(b => b.classList.remove("active"));
-      document.getElementById("tab-" + name).classList.add("active");
-      btn.classList.add("active");
-      if (name === "tasks") loadTasks();
-    }
-
-    function formatTime(sec) {
-      const h = String(Math.floor(sec / 3600)).padStart(2, "0");
-      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
-      const s = String(sec % 60).padStart(2, "0");
-      return `${h}:${m}:${s}`;
-    }
-
-    function updateMineButton() {
-      const btn = document.getElementById("mineBtn");
-      if (state.canMine || state.secondsLeft <= 0) {
-        btn.disabled = false;
-        btn.textContent = "⛏️ اجمع المكافأة الآن";
-      } else {
-        btn.disabled = true;
-        btn.textContent = `⏳ متاح بعد ${formatTime(state.secondsLeft)}`;
-      }
-    }
-
-    async function loadMe() {
-      try {
-        const data = await api("/api/me");
-        state.symbol = data.tokenSymbol;
-        state.canMine = data.user.canMine;
-        state.secondsLeft = data.user.secondsUntilNextMine;
-
-        document.getElementById("tokenLabel").textContent = `${data.tokenName} (${data.tokenSymbol})`;
-        document.getElementById("balanceText").textContent = `${data.user.balance} ${data.tokenSymbol}`;
-        document.getElementById("welcomeText").textContent = `أهلاً بك يا ${data.user.firstName}`;
-        document.getElementById("mineInfo").textContent = `مكافأة الدورة: ${data.miningReward} ${data.tokenSymbol}`;
-
-        const inviterBonus = data.referralBonusInviter || 0;
-        const inviteeBonus = data.referralBonusInvitee || 0;
-        const refs = data.user.referrals || 0;
-        document.getElementById("refCountVal").textContent = refs;
-        document.getElementById("refBonusVal").textContent = `+${inviterBonus} ${data.tokenSymbol}`;
-        document.getElementById("refTotalEarned").textContent = `إجمالي أرباح الإحالات: ${refs * inviterBonus} ${data.tokenSymbol}`;
-        if (inviteeBonus > 0) {
-          document.getElementById("refInviteeNote").textContent = `كما يحصل صديقك على +${inviteeBonus} ${data.tokenSymbol} عند التسجيل!`;
-        }
-
-        if (data.botUsername) {
-          state.refLink = `https://t.me/${data.botUsername}?start=ref_${data.user.id}`;
-          document.getElementById("refLinkBox").textContent = state.refLink;
-        } else {
-          document.getElementById("refLinkBox").textContent = "تعذّر جلب رابط الإحالة حالياً";
-        }
-
-        if (data.user.tonWallet) {
-          document.getElementById("walletAddr").textContent = `المحفظة المحفوظة: ${data.user.tonWallet}`;
-        }
-
-        updateMineButton();
-        if (mineTimer) clearInterval(mineTimer);
-        mineTimer = setInterval(() => {
-          if (state.secondsLeft > 0) {
-            state.secondsLeft--;
-            if (state.secondsLeft === 0) state.canMine = true;
-            updateMineButton();
-          }
-        }, 1000);
-      } catch (e) {
-        showToast(e.message, "error");
-      }
-    }
-
-    async function copyRefLink() {
-      if (!state.refLink) return;
-      try {
-        await navigator.clipboard.writeText(state.refLink);
-        showToast("✅ تم نسخ رابط الإحالة!", "ok");
-      } catch {
-        showToast("انسخ الرابط يدوياً من المربع أعلاه.", "error");
-      }
-    }
-
-    function shareRefLink() {
-      if (!state.refLink) return;
-      const text = encodeURIComponent(`انضم معي واجمع عملات ${state.symbol} مجاناً!`);
-      const shareUrl = `https://t.me/share/url?url=${encodeURIComponent(state.refLink)}&text=${text}`;
-      if (tg?.openTelegramLink) {
-        tg.openTelegramLink(shareUrl);
-      } else {
-        window.open(shareUrl, "_blank");
-      }
-    }
-
-    async function doMine() {
-      try {
-        const res = await api("/api/mine", { method: "POST" });
-        showToast(`🎉 تم جمع ${res.reward} ${state.symbol}!`, "ok");
-        await loadMe();
-      } catch (e) {
-        showToast(e.message, "error");
-      }
-    }
-
-    function openTaskUrl(taskId, url) {
-      localStorage.setItem("opened_" + taskId, "1");
-      if (url.includes("t.me/") && tg?.openTelegramLink) {
-        tg.openTelegramLink(url);
-      } else if (tg?.openLink) {
-        tg.openLink(url);
-      } else {
-        window.open(url, "_blank");
-      }
-    }
-
-    async function claimTask(taskId, hasUrl, verifyTelegram) {
-      if (hasUrl && !verifyTelegram && !localStorage.getItem("opened_" + taskId)) {
-        showToast("⚠️ اضغط على (افتح المهمة) أولاً ثم عد للتحقق والاستلام.", "error");
-        return;
-      }
-      try {
-        const res = await api(`/api/tasks/${encodeURIComponent(taskId)}/claim`, { method: "POST" });
-        showToast(`✅ تم التحقق وإضافة ${res.reward} ${state.symbol} لرصيدك!`, "ok");
-        await Promise.all([loadMe(), loadTasks()]);
-      } catch (e) {
-        showToast(e.message, "error");
-      }
-    }
-
-    async function loadTasks() {
-      const container = document.getElementById("tasksList");
-      try {
-        const data = await api("/api/tasks");
-        if (!data.tasks.length) {
-          container.innerHTML = `<div class="card" style="text-align:center; color: var(--muted);">لا توجد مهام متاحة حالياً</div>`;
-          return;
-        }
-
-        container.innerHTML = data.tasks.map(t => {
-          const typeLabel = t.type === "daily" ? "يومي" : "مرة واحدة";
-          const verifyBadge = t.verify_telegram ? `<span class="pill pill-verify">تحقق تيليجرام</span>` : "";
-          const hasUrl = Boolean(t.url && t.url.trim());
-
-          let actionsHtml = "";
-          if (t.completed) {
-            actionsHtml = `<div class="done-badge">✅ تم إنجاز المهمة واستلام المكافأة</div>`;
-          } else if (hasUrl) {
-            actionsHtml = `
-              <div class="task-actions">
-                <button class="btn btn-outline" onclick='openTaskUrl(${JSON.stringify(t.id)}, ${JSON.stringify(t.url)})'>🔗 افتح المهمة</button>
-                <button class="btn btn-success" onclick='claimTask(${JSON.stringify(t.id)}, true, ${Boolean(t.verify_telegram)})'>✔️ تحقق واستلام</button>
-              </div>`;
-          } else {
-            actionsHtml = `
-              <div class="task-actions">
-                <button class="btn btn-success" onclick='claimTask(${JSON.stringify(t.id)}, false, false)'>✔️ استلام المكافأة</button>
-              </div>`;
-          }
-
-          return `
-            <div class="task-card">
-              <div class="task-top">
-                <div>
-                  <div class="task-title">${escapeHtml(t.title)}</div>
-                  <div class="task-meta">
-                    <span class="pill">${typeLabel}</span>
-                    ${verifyBadge}
-                  </div>
-                </div>
-                <div class="task-reward">+${t.reward} ${escapeHtml(state.symbol)}</div>
-              </div>
-              ${actionsHtml}
-            </div>`;
-        }).join("");
-      } catch (e) {
-        container.innerHTML = `<div class="card" style="color:var(--danger);">${escapeHtml(e.message)}</div>`;
-      }
-    }
-
-    function escapeHtml(str) {
-      return String(str)
-        .replace(/&/g, "&amp;")
-        .replace(/</g, "&lt;")
-        .replace(/>/g, "&gt;")
-        .replace(/"/g, "&quot;");
-    }
-
-    const tonConnectUI = new TON_CONNECT_UI.TonConnectUI({
-      manifestUrl: window.location.origin + "/tonconnect-manifest.json",
-      buttonRootId: "ton-connect"
-    });
-
-    tonConnectUI.onStatusChange(async (wallet) => {
-      if (wallet?.account?.address) {
-        try {
-          await api("/api/wallet", {
-            method: "POST",
-            body: JSON.stringify({ address: wallet.account.address })
-          });
-          document.getElementById("walletAddr").textContent = `المحفظة المحفوظة: ${wallet.account.address}`;
-          showToast("✅ تم ربط وحفظ محفظة TON", "ok");
-        } catch (e) {
-          showToast(e.message, "error");
-        }
-      }
-    });
-
-    loadMe();
-    loadTasks();
-  </script>
-</body>
-            </html>
+    <div class="lang-wrap">
+      <button id="langBtn" class="lang-btn" onclick="toggleLangMenu(event)">🌐 AR</button>
+      <div id="langMenu" class="lang-menu
