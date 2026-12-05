@@ -7,99 +7,83 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://unpkg.com/@tonconnect/ui@latest/dist/tonconnect-ui.min.js"></script>
   <style>
-    :root { --bg:#050b18; --glow:#0b2447; --card:rgba(13,23,44,.92); --bd:rgba(56,189,248,.18); --pri:#0098ea; --pri2:#38bdf8; --gold:#f59e0b; --ok:#10b981; --err:#ef4444; --txt:#f8fafc; --mut:#94a3b8; }
-    * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
-    body { margin:0; padding:12px 14px 96px; background:radial-gradient(circle at 50% 32%,var(--glow) 0%,var(--bg) 70%); background-attachment:fixed; color:var(--txt); min-height:100vh; }
-    .topbar { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
-    .user-box { display:flex; align-items:center; gap:10px; min-width:0; }
-    .avatar { width:44px; height:44px; border-radius:50%; border:2px solid var(--pri2); box-shadow:0 0 14px rgba(56,189,248,.4); background:#0f172a; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:16px; overflow:hidden; flex-shrink:0; }
-    .avatar img { width:100%; height:100%; object-fit:cover; }
-    .uname { font-size:15px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .uhandle { font-size:12px; color:var(--mut); direction:ltr; text-align:start; }
-    .top-right { display:flex; flex-direction:column; align-items:flex-end; gap:4px; flex-shrink:0; }
-    .top-pills { display:flex; align-items:center; gap:6px; position:relative; }
-    .w-pill,.lang-btn { background:#0f1d36; color:var(--txt); border:1px solid var(--bd); border-radius:999px; padding:4px 10px; font-size:11px; font-weight:700; cursor:pointer; }
-    .w-pill { color:var(--pri2); direction:ltr; }
-    .lang-menu { display:none; position:absolute; top:30px; inset-inline-end:0; min-width:126px; background:#0b1528; border:1px solid #334155; border-radius:12px; box-shadow:0 10px 25px rgba(0,0,0,.6); overflow:hidden; z-index:90; }
-    .lang-menu.open { display:block; }
-    .lang-opt { width:100%; background:none; border:none; color:var(--txt); padding:9px 12px; font-size:13px; font-weight:600; text-align:start; cursor:pointer; display:flex; justify-content:space-between; }
-    .lang-opt.active { background:#1e293b; color:var(--pri2); }
-    .top-bal { font-size:16px; font-weight:900; color:var(--pri2); }
-    .section { display:none; } .section.active { display:block; }
-    .card { background:var(--card); border:1px solid var(--bd); border-radius:18px; padding:14px; margin-bottom:12px; backdrop-filter:blur(8px); }
-    .mine-card { padding:16px; border-radius:22px; box-shadow:0 12px 35px rgba(0,0,0,.4),inset 0 0 24px rgba(0,152,234,.08); }
-    .mine-top { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:14px; }
-    .tag-pill { background:rgba(0,152,234,.14); border:1px solid rgba(56,189,248,.28); color:var(--pri2); padding:5px 11px; border-radius:999px; font-size:12px; font-weight:800; display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
-    .tag-gold { background:rgba(245,158,11,.14); border-color:rgba(251,191,36,.35); color:#fbbf24; }
-    .ring-wrap { width:206px; height:206px; margin:4px auto 16px; border-radius:50%; padding:10px; background:conic-gradient(var(--gold) 0%,var(--pri2) 100%); box-shadow:0 0 36px rgba(0,152,234,.28); display:flex; align-items:center; justify-content:center; transition:background .5s ease; }
-    .ring-inner { width:100%; height:100%; border-radius:50%; background:radial-gradient(circle,#0f2342 0%,#060d1c 80%); display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:12px; }
-    .ring-lbl { font-size:11px; letter-spacing:1.4px; color:var(--mut); font-weight:700; text-transform:uppercase; }
-    .ring-val { font-size:38px; font-weight:900; color:var(--pri2); line-height:1.15; margin:4px 0; }
-    .ring-sym { font-size:13px; font-weight:800; color:var(--txt); letter-spacing:1px; }
-    .ring-sub { font-size:11px; color:var(--mut); margin-top:4px; }
-    .status-row { display:flex; justify-content:center; gap:10px; margin-bottom:14px; flex-wrap:wrap; }
-    .st-pill { background:#0b1528; border:1px solid var(--bd); border-radius:999px; padding:7px 14px; font-size:12px; font-weight:700; display:inline-flex; align-items:center; gap:6px; }
-    .dot { width:8px; height:8px; border-radius:50%; background:var(--ok); box-shadow:0 0 8px var(--ok); }
-    .dot.wait { background:var(--gold); box-shadow:0 0 8px var(--gold); }
-    .btn { width:100%; padding:13px 16px; border:none; border-radius:14px; font-size:15px; font-weight:800; cursor:pointer; color:#fff; background:linear-gradient(90deg,var(--pri),var(--pri2)); box-shadow:0 6px 20px rgba(0,152,234,.35); }
-    .btn:disabled { opacity:.55; cursor:not-allowed; box-shadow:none; }
-    .btn-outline { background:transparent; border:1px solid var(--pri2); color:var(--pri2); box-shadow:none; }
-    .btn-sm { width:auto; padding:8px 14px; font-size:12px; border-radius:999px; white-space:nowrap; }
-    .token-bar { display:flex; justify-content:space-between; align-items:center; gap:10px; }
-    .token-left { display:flex; align-items:center; gap:10px; }
-    .coin-mini { width:42px; height:42px; border-radius:50%; background:radial-gradient(circle at 30% 30%,#fde68a,#f59e0b 60%,#b45309); border:2px solid #fcd34d; display:flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0; }
-    .coin-mini img { width:100%; height:100%; object-fit:cover; }
-    .coin-mini-sym { display:none; font-size:11px; font-weight:900; color:#451a03; }
-    .ref-btn { width:38px; height:38px; border-radius:50%; border:1px solid var(--bd); background:#0b1528; color:var(--txt); font-size:16px; cursor:pointer; }
-    .prog-bg { width:100%; height:6px; background:#091122; border-radius:999px; overflow:hidden; margin-top:10px; }
-    .prog-fill { height:100%; background:linear-gradient(90deg,var(--pri),var(--pri2)); width:0%; transition:width .4s ease; }
-    .sec-hd { display:flex; align-items:center; gap:10px; margin-bottom:12px; font-size:15px; font-weight:800; }
-    .ico-box { width:36px; height:36px; border-radius:10px; background:rgba(0,152,234,.15); border:1px solid var(--bd); display:flex; align-items:center; justify-content:center; font-size:16px; flex-shrink:0; }
-    .segs { display:grid; grid-template-columns:repeat(10,1fr); gap:5px; margin:10px 0 12px; }
-    .seg { height:5px; border-radius:999px; background:#1e293b; }
-    .ad-stats { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; }
-    .checkin-row { display:flex; justify-content:space-between; align-items:center; gap:10px; }
-    .task-item { background:rgba(9,17,34,.85); border:1px solid var(--bd); border-radius:14px; padding:12px; margin-bottom:10px; display:flex; justify-content:space-between; align-items:center; gap:10px; }
-    .task-item:last-child { margin-bottom:0; }
-    .task-l { display:flex; align-items:center; gap:10px; min-width:0; }
-    .task-title { font-size:14px; font-weight:700; margin-bottom:3px; word-break:break-word; }
-    .task-rwd { font-size:12px; font-weight:800; color:#fbbf24; }
-    .task-r { display:flex; align-items:center; gap:6px; flex-shrink:0; }
-    .done-pill { padding:6px 12px; border-radius:999px; font-size:12px; font-weight:700; background:rgba(16,185,129,.16); color:var(--ok); white-space:nowrap; }
-    .done-badge { text-align:center; padding:10px; border-radius:10px; font-size:13px; font-weight:700; background:rgba(16,185,129,.15); color:var(--ok); }
-    .task-actions { display:flex; gap:8px; margin-top:10px; }
-    .task-actions .btn { padding:10px 12px; font-size:13px; }
-    .stats-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
-    .stat-box { background:#091122; border:1px solid var(--bd); border-radius:12px; padding:12px; text-align:center; }
-    .stat-val { font-size:20px; font-weight:800; color:#fbbf24; }
-    .stat-lbl { font-size:12px; color:var(--mut); margin-top:4px; }
-    .ref-box { background:#091122; border:1px solid var(--bd); border-radius:10px; padding:10px; font-size:12px; color:var(--pri2); word-break:break-all; direction:ltr; text-align:left; margin:10px 0; }
-    .modal-bg { display:none; position:fixed; inset:0; background:rgba(0,0,0,.75); z-index:900; align-items:center; justify-content:center; padding:16px; }
-    .modal-bg.open { display:flex; }
-    .modal { background:#0d172c; border:1px solid #334155; border-radius:18px; width:100%; max-width:380px; padding:16px; }
-    .modal-hd { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-weight:800; font-size:16px; }
-    .modal-x { background:#1e293b; border:none; color:var(--txt); width:28px; height:28px; border-radius:50%; cursor:pointer; font-weight:700; }
-    .modal-body { max-height:62vh; overflow-y:auto; padding-inline-end:2px; }
-    .lvl-item { display:flex; justify-content:space-between; align-items:center; background:#091122; border:1px solid var(--bd); border-radius:10px; padding:10px 12px; margin-bottom:8px; font-size:13px; }
-    .lvl-item.cur { border-color:var(--pri2); background:rgba(0,152,234,.14); }
-    .toast { position:fixed; top:14px; left:16px; right:16px; padding:12px 14px; border-radius:12px; font-size:13px; font-weight:600; z-index:999; display:none; text-align:center; }
-    .toast.error { background:var(--err); color:#fff; display:block; } .toast.ok { background:var(--ok); color:#fff; display:block; }
-    .nav { position:fixed; bottom:10px; left:12px; right:12px; background:rgba(11,21,40,.95); border:1px solid var(--bd); border-radius:26px; display:flex; justify-content:space-around; padding:6px; backdrop-filter:blur(12px); box-shadow:0 8px 25px rgba(0,0,0,.5); z-index:100; }
-    .nav button { background:none; border:none; color:var(--mut); font-size:11px; font-weight:700; padding:8px 10px; border-radius:20px; cursor:pointer; flex:1; }
-    .nav button.active { color:var(--pri2); background:rgba(0,152,234,.16); border:1px solid rgba(56,189,248,.3); }
+    :root{--bg:#050b18;--glow:#0b2447;--card:rgba(13,23,44,.92);--bd:rgba(56,189,248,.18);--pri:#0098ea;--pri2:#38bdf8;--gold:#f59e0b;--ok:#10b981;--err:#ef4444;--txt:#f8fafc;--mut:#94a3b8}
+    *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif}
+    body{margin:0;padding:12px 14px 96px;background:radial-gradient(circle at 50% 32%,var(--glow) 0%,var(--bg) 70%);background-attachment:fixed;color:var(--txt);min-height:100vh}
+    .topbar{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}
+    .user-box{display:flex;align-items:center;gap:10px;min-width:0}
+    .avatar{width:44px;height:44px;border-radius:50%;border:2px solid var(--pri2);box-shadow:0 0 14px rgba(56,189,248,.4);background:#0f172a;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;overflow:hidden;flex-shrink:0}
+    .avatar img{width:100%;height:100%;object-fit:cover}
+    .uname{font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+    .uhandle{font-size:12px;color:var(--mut);direction:ltr;text-align:start}
+    .top-right{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0}
+    .top-pills{display:flex;align-items:center;gap:6px;position:relative}
+    .w-pill,.lang-btn{background:#0f1d36;color:var(--txt);border:1px solid var(--bd);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer}
+    .w-pill{color:var(--pri2);direction:ltr}
+    .lang-menu{display:none;position:absolute;top:30px;inset-inline-end:0;min-width:126px;background:#0b1528;border:1px solid #334155;border-radius:12px;box-shadow:0 10px 25px rgba(0,0,0,.6);overflow:hidden;z-index:90}
+    .lang-menu.open{display:block}
+    .lang-opt{width:100%;background:none;border:none;color:var(--txt);padding:9px 12px;font-size:13px;font-weight:600;text-align:start;cursor:pointer;display:flex;justify-content:space-between}
+    .lang-opt.active{background:#1e293b;color:var(--pri2)}
+    .top-bal{font-size:16px;font-weight:900;color:var(--pri2)}
+    .section{display:none}.section.active{display:block}
+    .card{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:14px;margin-bottom:12px}
+    .mine-card{padding:16px;border-radius:22px;box-shadow:0 12px 35px rgba(0,0,0,.4)}
+    .mine-top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:14px}
+    .tag-pill{background:rgba(0,152,234,.14);border:1px solid rgba(56,189,248,.28);color:var(--pri2);padding:5px 11px;border-radius:999px;font-size:12px;font-weight:800;cursor:pointer}
+    .tag-gold{background:rgba(245,158,11,.14);border-color:rgba(251,191,36,.35);color:#fbbf24}
+    .ring-wrap{width:200px;height:200px;margin:4px auto 16px;border-radius:50%;padding:10px;background:conic-gradient(var(--gold) 0%,var(--pri2) 100%);box-shadow:0 0 32px rgba(0,152,234,.28);display:flex;align-items:center;justify-content:center}
+    .ring-inner{width:100%;height:100%;border-radius:50%;background:radial-gradient(circle,#0f2342 0%,#060d1c 80%);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:12px}
+    .ring-lbl{font-size:11px;letter-spacing:1.4px;color:var(--mut);font-weight:700}
+    .ring-val{font-size:38px;font-weight:900;color:var(--pri2);line-height:1.15;margin:4px 0}
+    .ring-sym{font-size:13px;font-weight:800}
+    .ring-sub{font-size:11px;color:var(--mut);margin-top:4px}
+    .status-row{display:flex;justify-content:center;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+    .st-pill{background:#0b1528;border:1px solid var(--bd);border-radius:999px;padding:7px 14px;font-size:12px;font-weight:700;display:inline-flex;align-items:center;gap:6px}
+    .dot{width:8px;height:8px;border-radius:50%;background:var(--ok)}.dot.wait{background:var(--gold)}
+    .btn{width:100%;padding:13px 16px;border:none;border-radius:14px;font-size:15px;font-weight:800;cursor:pointer;color:#fff;background:linear-gradient(90deg,var(--pri),var(--pri2))}
+    .btn:disabled{opacity:.55;cursor:not-allowed}
+    .btn-outline{background:transparent;border:1px solid var(--pri2);color:var(--pri2)}
+    .btn-sm{width:auto;padding:8px 14px;font-size:12px;border-radius:999px;white-space:nowrap}
+    .token-bar{display:flex;justify-content:space-between;align-items:center;gap:10px}
+    .token-left{display:flex;align-items:center;gap:10px}
+    .coin-mini{width:42px;height:42px;border-radius:50%;background:radial-gradient(circle at 30% 30%,#fde68a,#f59e0b 60%,#b45309);border:2px solid #fcd34d;display:flex;align-items:center;justify-content:center;overflow:hidden;flex-shrink:0}
+    .coin-mini img{width:100%;height:100%;object-fit:cover}.coin-mini-sym{display:none;font-size:11px;font-weight:900;color:#451a03}
+    .ref-btn{width:38px;height:38px;border-radius:50%;border:1px solid var(--bd);background:#0b1528;color:var(--txt);font-size:16px;cursor:pointer}
+    .prog-bg{width:100%;height:6px;background:#091122;border-radius:999px;overflow:hidden;margin-top:10px}
+    .prog-fill{height:100%;background:linear-gradient(90deg,var(--pri),var(--pri2));width:0%;transition:width .4s ease}
+    .sec-hd{display:flex;align-items:center;gap:10px;margin-bottom:12px;font-size:15px;font-weight:800}
+    .ico-box{width:36px;height:36px;border-radius:10px;background:rgba(0,152,234,.15);border:1px solid var(--bd);display:flex;align-items:center;justify-content:center;font-size:16px;flex-shrink:0}
+    .segs{display:grid;grid-template-columns:repeat(10,1fr);gap:5px;margin:10px 0 12px}.seg{height:5px;border-radius:999px;background:#1e293b}
+    .ad-stats,.checkin-row{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
+    .checkin-row{margin-bottom:0}
+    .task-item{background:rgba(9,17,34,.85);border:1px solid var(--bd);border-radius:14px;padding:12px;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center;gap:10px}
+    .task-item:last-child{margin-bottom:0}.task-l{display:flex;align-items:center;gap:10px;min-width:0}
+    .task-title{font-size:14px;font-weight:700;margin-bottom:3px;word-break:break-word}.task-rwd{font-size:12px;font-weight:800;color:#fbbf24}
+    .task-r{display:flex;align-items:center;gap:6px;flex-shrink:0}
+    .done-pill{padding:6px 12px;border-radius:999px;font-size:12px;font-weight:700;background:rgba(16,185,129,.16);color:var(--ok);white-space:nowrap}
+    .done-badge{text-align:center;padding:10px;border-radius:10px;font-size:13px;font-weight:700;background:rgba(16,185,129,.15);color:var(--ok)}
+    .task-actions{display:flex;gap:8px;margin-top:10px}.task-actions .btn{padding:10px 12px;font-size:13px}
+    .stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
+    .stat-box{background:#091122;border:1px solid var(--bd);border-radius:12px;padding:12px;text-align:center}
+    .stat-val{font-size:20px;font-weight:800;color:#fbbf24}.stat-lbl{font-size:12px;color:var(--mut);margin-top:4px}
+    .ref-box{background:#091122;border:1px solid var(--bd);border-radius:10px;padding:10px;font-size:12px;color:var(--pri2);word-break:break-all;direction:ltr;text-align:left;margin:10px 0}
+    .modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:900;align-items:center;justify-content:center;padding:16px}.modal-bg.open{display:flex}
+    .modal{background:#0d172c;border:1px solid #334155;border-radius:18px;width:100%;max-width:380px;padding:16px}
+    .modal-hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-weight:800;font-size:16px}
+    .modal-x{background:#1e293b;border:none;color:var(--txt);width:28px;height:28px;border-radius:50%;cursor:pointer;font-weight:700}
+    .modal-body{max-height:62vh;overflow-y:auto}.lvl-item{display:flex;justify-content:space-between;align-items:center;background:#091122;border:1px solid var(--bd);border-radius:10px;padding:10px 12px;margin-bottom:8px;font-size:13px}
+    .lvl-item.cur{border-color:var(--pri2);background:rgba(0,152,234,.14)}
+    .toast{position:fixed;top:14px;left:16px;right:16px;padding:12px 14px;border-radius:12px;font-size:13px;font-weight:600;z-index:999;display:none;text-align:center}
+    .toast.error{background:var(--err);color:#fff;display:block}.toast.ok{background:var(--ok);color:#fff;display:block}
+    .nav{position:fixed;bottom:10px;left:12px;right:12px;background:rgba(11,21,40,.95);border:1px solid var(--bd);border-radius:26px;display:flex;justify-content:space-around;padding:6px;z-index:100}
+    .nav button{background:none;border:none;color:var(--mut);font-size:11px;font-weight:700;padding:8px 10px;border-radius:20px;cursor:pointer;flex:1}
+    .nav button.active{color:var(--pri2);background:rgba(0,152,234,.16);border:1px solid rgba(56,189,248,.3)}
   </style>
 </head>
 <body>
   <div id="toast" class="toast"></div>
-
   <div class="topbar">
-    <div class="user-box">
-      <div id="avatarBox" class="avatar">U</div>
-      <div style="min-width:0;">
-        <div id="welcomeText" class="uname">...</div>
-        <div id="uHandle" class="uhandle">@user</div>
-      </div>
-    </div>
+    <div class="user-box"><div id="avatarBox" class="avatar">U</div><div style="min-width:0"><div id="welcomeText" class="uname">...</div><div id="uHandle" class="uhandle">@user</div></div></div>
     <div class="top-right">
       <div class="top-pills">
         <button id="topWalletBtn" class="w-pill" onclick="switchTab('wallet',document.getElementById('nav-wallet'))">💳 Connect</button>
@@ -113,138 +97,124 @@
       <div id="balanceText" class="top-bal">0 TEMP</div>
     </div>
   </div>
-
   <div id="tab-mine" class="section active">
     <div class="card mine-card">
-      <div class="mine-top">
-        <button id="lvlPill" class="tag-pill" onclick="openLvlModal()">🥉 Lv.1/20 ⓘ</button>
-        <div id="lvlMult" class="tag-pill tag-gold">⚡ BOOST 1x</div>
-      </div>
-      <div id="ringWrap" class="ring-wrap">
-        <div class="ring-inner">
-          <div id="ringLbl" class="ring-lbl">MINED</div>
-          <div id="ringVal" class="ring-val">50</div>
-          <div id="ringSym" class="ring-sym">TEMP</div>
-          <div id="lvlSub" class="ring-sub">...</div>
-        </div>
-      </div>
-      <div class="status-row">
-        <div id="multChip" class="st-pill">⚡ 1x</div>
-        <div class="st-pill"><span id="stDot" class="dot"></span><span id="stText">READY</span></div>
-      </div>
+      <div class="mine-top"><button id="lvlPill" class="tag-pill" onclick="openLvlModal()">🥉 Lv.1/20 ⓘ</button><div id="lvlMult" class="tag-pill tag-gold">⚡ BOOST 1x</div></div>
+      <div id="ringWrap" class="ring-wrap"><div class="ring-inner"><div id="ringLbl" class="ring-lbl">MINED</div><div id="ringVal" class="ring-val">50</div><div id="ringSym" class="ring-sym">TEMP</div><div id="lvlSub" class="ring-sub">...</div></div></div>
+      <div class="status-row"><div id="multChip" class="st-pill">⚡ 1x</div><div class="st-pill"><span id="stDot" class="dot"></span><span id="stText">READY</span></div></div>
       <button id="mineBtn" class="btn" onclick="doMine()"></button>
     </div>
-
     <div class="card">
       <div class="token-bar">
-        <div class="token-left">
-          <div class="coin-mini">
-            <img src="/logo.png" alt="logo" onerror="this.style.display='none';document.getElementById('coinMiniSym').style.display='block';" />
-            <span id="coinMiniSym" class="coin-mini-sym">TEMP</span>
-          </div>
-          <div>
-            <div id="tokenNameTxt" style="font-weight:800;font-size:15px;">TempCoin</div>
-            <div id="tokenSymTxt" style="font-size:12px;color:var(--mut);direction:ltr;text-align:start;">$TEMP</div>
-          </div>
-        </div>
+        <div class="token-left"><div class="coin-mini"><img src="/logo.png" alt="logo" onerror="this.style.display='none';document.getElementById('coinMiniSym').style.display='block';" /><span id="coinMiniSym" class="coin-mini-sym">TEMP</span></div><div><div id="tokenNameTxt" style="font-weight:800;font-size:15px">TempCoin</div><div id="tokenSymTxt" style="font-size:12px;color:var(--mut);direction:ltr;text-align:start">$TEMP</div></div></div>
         <button class="ref-btn" onclick="loadMe()">🔄</button>
       </div>
       <div class="prog-bg"><div id="lvlProg" class="prog-fill"></div></div>
     </div>
   </div>
-
   <div id="tab-tasks" class="section">
     <div class="card">
       <div class="sec-hd"><div class="ico-box">▶️</div><span id="adTitle">Watch & Earn</span></div>
       <div class="segs"><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div></div>
-      <div class="ad-stats">
-        <div id="adEarned" style="font-size:20px;font-weight:900;color:var(--pri2);">0 TEMP</div>
-        <div style="font-size:13px;color:var(--mut);font-weight:700;">0/10</div>
-      </div>
+      <div class="ad-stats"><div id="adEarned" style="font-size:20px;font-weight:900;color:var(--pri2)">0 TEMP</div><div style="font-size:13px;color:var(--mut);font-weight:700">0/10</div></div>
       <button id="adBtn" class="btn" onclick="toast(tr('adsoon'))"></button>
     </div>
-
-    <div id="checkinCard" class="card" style="display:none;"></div>
-
-    <div class="card">
-      <div class="sec-hd"><div class="ico-box">📋</div><span id="tasksSecTitle">Daily Tasks</span></div>
-      <div id="tasksList"></div>
-    </div>
+    <div id="checkinCard" class="card" style="display:none"></div>
+    <div class="card"><div class="sec-hd"><div class="ico-box">📋</div><span id="tasksSecTitle">Daily Tasks</span></div><div id="tasksList"></div></div>
   </div>
-
   <div id="tab-ref" class="section">
     <div class="card">
-      <div id="refHeaderTitle" style="font-weight:700;font-size:16px;margin-bottom:12px;"></div>
-      <div class="stats-grid">
-        <div class="stat-box"><div id="refCountVal" class="stat-val">0</div><div id="refCountLbl" class="stat-lbl"></div></div>
-        <div class="stat-box"><div id="refBonusVal" class="stat-val">+0</div><div id="refBonusLbl" class="stat-lbl"></div></div>
-      </div>
-      <div id="refTotalEarned" style="font-size:13px;color:var(--mut);text-align:center;margin-bottom:6px;"></div>
-      <div id="refInviteeNote" style="font-size:12px;color:var(--ok);text-align:center;"></div>
+      <div id="refHeaderTitle" style="font-weight:700;font-size:16px;margin-bottom:12px"></div>
+      <div class="stats-grid"><div class="stat-box"><div id="refCountVal" class="stat-val">0</div><div id="refCountLbl" class="stat-lbl"></div></div><div class="stat-box"><div id="refBonusVal" class="stat-val">+0</div><div id="refBonusLbl" class="stat-lbl"></div></div></div>
+      <div id="refTotalEarned" style="font-size:13px;color:var(--mut);text-align:center;margin-bottom:6px"></div>
+      <div id="refInviteeNote" style="font-size:12px;color:var(--ok);text-align:center"></div>
     </div>
     <div class="card">
-      <div id="refLinkTitle" style="font-weight:700;margin-bottom:6px;"></div>
+      <div id="refLinkTitle" style="font-weight:700;margin-bottom:6px"></div>
       <div id="refLinkBox" class="ref-box">...</div>
-      <div class="task-actions">
-        <button id="copyRefBtn" class="btn btn-outline" onclick="copyRefLink()"></button>
-        <button id="shareRefBtn" class="btn" onclick="shareRefLink()"></button>
-      </div>
+      <div class="task-actions"><button id="copyRefBtn" class="btn btn-outline" onclick="copyRefLink()"></button><button id="shareRefBtn" class="btn" onclick="shareRefLink()"></button></div>
     </div>
   </div>
-
   <div id="tab-wallet" class="section">
-    <div class="card">
-      <div id="walletTitle" style="font-weight:700;margin-bottom:10px;"></div>
-      <div id="ton-connect"></div>
-      <div id="walletAddr" style="margin-top:10px;font-size:12px;color:var(--mut);word-break:break-all;"></div>
-    </div>
-    <div class="card">
-      <div id="verTitle" style="font-weight:700;margin-bottom:6px;"></div>
-      <div id="verDesc" style="font-size:13px;color:var(--mut);margin-bottom:12px;"></div>
-      <div id="verArea"></div>
-    </div>
+    <div class="card"><div id="walletTitle" style="font-weight:700;margin-bottom:10px"></div><div id="ton-connect"></div><div id="walletAddr" style="margin-top:10px;font-size:12px;color:var(--mut);word-break:break-all"></div></div>
+    <div class="card"><div id="verTitle" style="font-weight:700;margin-bottom:6px"></div><div id="verDesc" style="font-size:13px;color:var(--mut);margin-bottom:12px"></div><div id="verArea"></div></div>
   </div>
-
-  <div id="lvlModal" class="modal-bg" onclick="if(event.target===this)closeLvlModal()">
-    <div class="modal">
-      <div class="modal-hd"><span id="lvlModalTitle"></span><button class="modal-x" onclick="closeLvlModal()">✕</button></div>
-      <div id="lvlModalBody" class="modal-body"></div>
-    </div>
-  </div>
-
-  <div class="nav">
-    <button id="nav-mine" class="active" onclick="switchTab('mine',this)"></button>
-    <button id="nav-tasks" onclick="switchTab('tasks',this)"></button>
-    <button id="nav-ref" onclick="switchTab('ref',this)"></button>
-    <button id="nav-wallet" onclick="switchTab('wallet',this)"></button>
-  </div>
-
+  <div id="lvlModal" class="modal-bg" onclick="if(event.target===this)closeLvlModal()"><div class="modal"><div class="modal-hd"><span id="lvlModalTitle"></span><button class="modal-x" onclick="closeLvlModal()">✕</button></div><div id="lvlModalBody" class="modal-body"></div></div></div>
+  <div class="nav"><button id="nav-mine" class="active" onclick="switchTab('mine',this)"></button><button id="nav-tasks" onclick="switchTab('tasks',this)"></button><button id="nav-ref" onclick="switchTab('ref',this)"></button><button id="nav-wallet" onclick="switchTab('wallet',this)"></button></div>
   <script>
-    const tg = window.Telegram?.WebApp; if (tg) { tg.ready(); tg.expand(); }
-    const initData = tg?.initData || "";
-    const tgUser = tg?.initDataUnsafe?.user || {};
-    const sl = localStorage.getItem("app_lang");
-    let lang = ["ar","en","ru"].includes(sl) ? sl : "ar";
-    let st = { symbol:"TEMP", sec:0, cool:86400, canMine:false, refLink:"", me:null, tasks:[] }, timer = null;
-
-    const tierIcon = l => l<=4?"🥉":l<=8?"🥈":l<=12?"🥇":l<=16?"💎":"👑";
-    const i18n = {
-      ar: { btn:"🌐 AR ▾", m:"🏠 الرئيسية", t:"🎁 المهام", r:"👥 الإحالات", w:"👛 المحفظة", rl:"المكافأة", rdy:"جاهز", lt:(l,tot)=>`${tierIcon(l)} المستوى ${l}/${tot} ⓘ`, ln:(b,m)=>`${b}/${m} للمستوى التالي`, lmax:"👑 وصلت لأعلى مستوى!", lmt:"🏆 مستويات التعدين (20 مستوى)", lmr:(m,s)=>`الرصيد المطلوب: ${m}+${s}`, lrow:(l)=>`${tierIcon(l)} المستوى ${l}`, mn:(r,s)=>`🔥 اجمع ${r}${s}`, mw:t=>`⏳ متاح بعد ${t}`, mo:(r,s)=>`🎉 تم جمع ${r} ${s}!`, wc:"💳 ربط المحفظة", adt:"شاهد واربح", adb:"▶ قريباً (مشاهدة الإعلانات)", adsoon:"⏳ سيتم تفعيل مهام مشاهدة الإعلانات قريباً!", ckt:"تسجيل الدخول اليومي", cks:"مكافأة كل 24 ساعة", ckb:"استلام", ckdn:"✅ تم اليوم", tst:"قائمة المهام", nt:"لا توجد مهام متاحة حالياً", op:"افتح", vc:"تحقق", co:"استلام", dn:"✅ تم", of:"⚠️ افتح المهمة أولاً ثم اضغط تحقق.", to:(r,s)=>`✅ تم التحقق وإضافة ${r} ${s}!`, rh:"🎁 ادعُ أصدقاءك واكسب المكافآت", rcl:"عدد الإحالات", rbl:"مكافأة كل إحالة", rt:(v,s)=>`إجمالي أرباح الإحالات: ${v} ${s}`, ri:(v,s)=>`كما يحصل صديقك على +${v} ${s} عند التسجيل!`, rlt:"🔗 رابط الإحالة الخاص بك", rle:"تعذّر جلب الرابط", cb:"📋 نسخ الرابط", sb:"📤 مشاركة", cp:"✅ تم نسخ الرابط!", cm:"انسخ الرابط يدوياً.", sh:s=>`انضم معي واجمع ${s} مجاناً!`, wt:"👛 ربط محفظة TON", ws:a=>`المحفظة المحفوظة: ${a}`, wo:"✅ تم ربط وحفظ المحفظة", vt:"🛡️ توثيق الحساب (مطلوب للسحب)", vd:s=>`أرسل 0.05 TON لتوثيق حسابك ومنع البوتات، واحصل فوراً على +500 ${s}!`, vdone:"✅ حسابك موثق ومؤهل للسحب عند الإطلاق", vbtn:"💎 ادفع 0.05 TON للتوثيق", vchk:"🔄 فحص الدفع", vcw:"⚠️ اربط محفظة TON أولاً!", vwait:"⏳ جاري تأكيد المعاملة على الشبكة...", vok:s=>`🎉 تم توثيق حسابك وإضافة +500 ${s}!`, vno:"لم تصل المعاملة بعد، انتظر ثوانٍ واضغط فحص الدفع." }, en: { btn:"🌐 EN ▾", m:"🏠 Home", t:"🎁 Earn", r:"👥 Invite", w:"👛 Wallet", rl:"MINED", rdy:"READY", lt:(l,tot)=>`${tierIcon(l)} Lv.${l}/${tot} ⓘ`, ln:(b,m)=>`${b}/${m} to next level`, lmax:"👑 Max level!", lmt:"🏆 Mining Levels (20 Tiers)", lmr:(m,s)=>`Min: ${m}+${s}`, lrow:(l)=>`${tierIcon(l)} Level${l}`, mn:(r,s)=>`🔥 CLAIM ${r}${s}`, mw:t=>`⏳ Next in ${t}`, mo:(r,s)=>`🎉 Collected ${r}${s}!`, wc:"💳 Connect", adt:"Watch & Earn", adb:"▶ COMING SOON (WATCH AD)", adsoon:"⏳ Video ad rewards will be enabled soon!", ckt:"Daily Check-in", cks:"Every 24 hours", ckb:"CHECK IN", ckdn:"✅ Claimed", tst:"Daily Tasks", nt:"No tasks available", op:"START", vc:"VERIFY", co:"CLAIM", dn:"✅ Done", of:"⚠️ Open the task first, then tap Verify.", to:(r,s)=>`✅ Verified! +${r}${s} added.`, rh:"🎁 Invite friends & earn rewards", rcl:"Referrals", rbl:"Per Referral", rt:(v,s)=>`Total earned: ${v}${s}`, ri:(v,s)=>`Friend also gets +${v}${s}!`, rlt:"🔗 Your Referral Link", rle:"Link unavailable", cb:"📋 Copy", sb:"📤 Share", cp:"✅ Link copied!", cm:"Copy manually above.", sh:s=>`Join me and earn ${s} free!`, wt:"👛 Connect TON Wallet", ws:a=>`Saved: ${a}`, wo:"✅ Wallet connected", vt:"🛡️ Account Verification (Required to Withdraw)", vd:s=>`Send 0.05 TON to verify your account, prevent bots, and get +500 ${s}!`, vdone:"✅ Verified & eligible for withdrawal", vbtn:"💎 Pay 0.05 TON to Verify", vchk:"🔄 Check Payment", vcw:"⚠️ Connect TON Wallet first!", vwait:"⏳ Confirming transaction on TON...", vok:s=>`🎉 Verified! +500 ${s} added!`, vno:"Payment not confirmed yet. Wait a few seconds and tap Check." },
-      ru: { btn:"🌐 RU ▾", m:"🏠 Главная", t:"🎁 Задания", r:"👥 Друзья", w:"👛 Кошелёк", rl:"ДОБЫЧА", rdy:"ГОТОВ", lt:(l,tot)=>`${tierIcon(l)} Ур.${l}/${tot} ⓘ`, ln:(b,m)=>`${b}/${m} до след. ур.`, lmax:"👑 Макс. уровень!", lmt:"🏆 Уровни майнинга (20)", lmr:(m,s)=>`От ${m} ${s}`, lrow:(l)=>`${tierIcon(l)} Уровень ${l}`, mn:(r,s)=>`🔥 ЗАБРАТЬ ${r} ${s}`, mw:t=>`⏳ Через ${t}`, mo:(r,s)=>`🎉 Получено ${r}${s}!`, wc:"💳 Кошелёк", adt:"Смотри и зарабатывай", adb:"▶ СКОРО (РЕКЛАМА)", adsoon:"⏳ Просмотр рекламы скоро будет доступен!", ckt:"Ежедневный вход", cks:"Каждые 24 часа", ckb:"ЗАБРАТЬ", ckdn:"✅ Получено", tst:"Список заданий", nt:"Нет доступных заданий", op:"СТАРТ", vc:"ПРОВЕРИТЬ", co:"ЗАБРАТЬ", dn:"✅ Готово", of:"⚠️ Сначала откройте задание.", to:(r,s)=>`✅ Проверено! +${r}${s}`, rh:"🎁 Приглашайте друзей", rcl:"Рефералы", rbl:"За друга", rt:(v,s)=>`Всего заработано: ${v}${s}`, ri:(v,s)=>`Друг также получит +${v}${s}!`, rlt:"🔗 Ваша ссылка", rle:"Ошибка ссылки", cb:"📋 Копировать", sb:"📤 Поделиться", cp:"✅ Скопировано!", cm:"Скопируйте вручную.", sh:s=>`Собирай ${s} бесплатно!`, wt:"👛 Кошелёк TON", ws:a=>`Кошелёк: ${a}`, wo:"✅ Кошелёк подключён", vt:"🛡️ Верификация (нужна для вывода)", vd:s=>`Отправьте 0.05 TON для защиты от ботов и получите +500 ${s}!`, vdone:"✅ Аккаунт подтверждён", vbtn:"💎 Оплатить 0.05 TON", vchk:"🔄 Проверить оплату", vcw:"⚠️ Сначала подключите кошелёк!", vwait:"⏳ Проверка транзакции в сети...", vok:s=>`🎉 Подтверждено! +500 ${s}!`, vno:"Транзакция ещё не найдена. Попробуйте через пару секунд." }
+    const tg=window.Telegram?.WebApp; if(tg){tg.ready();tg.expand();}
+    const initData=tg?.initData||"", tgUser=tg?.initDataUnsafe?.user||{}, sl=localStorage.getItem("app_lang");
+    let lang=["ar","en","ru"].includes(sl)?sl:"ar", st={symbol:"TEMP",sec:0,cool:86400,canMine:false,refLink:"",me:null,tasks:[]}, timer=null, tc=null;
+    const ti=l=>l<=4?"🥉":l<=8?"🥈":l<=12?"🥇":l<=16?"💎":"👑";
+    const i18n={
+      ar:{btn:"🌐 AR ▾",m:"🏠 الرئيسية",t:"🎁 المهام",r:"👥 الإحالات",w:"👛 المحفظة",rl:"المكافأة",rdy:"جاهز",lt:(l,tot)=>`${ti(l)} المستوى ${l}/${tot} ⓘ`,ln:(b,m)=>`${b}/${m} للمستوى التالي`,lmax:"👑 أعلى مستوى!",lmt:"🏆 مستويات التعدين (20)",lmr:(m,s)=>`الرصيد: ${m}+ ${s}`,lrow:l=>`${ti(l)} المستوى ${l}`,mn:(r,s)=>`🔥 اجمع ${r} ${s}`,mw:t=>`⏳ متاح بعد ${t}`,mo:(r,s)=>`🎉 تم جمع ${r} ${s}!`,wc:"💳 ربط المحفظة",adt:"شاهد واربح",adb:"▶ قريباً (مشاهدة الإعلانات)",adsoon:"⏳ سيتم تفعيل الإعلانات قريباً!",ckt:"تسجيل الدخول اليومي",cks:"كل 24 ساعة",ckb:"استلام",ckdn:"✅ تم اليوم",tst:"قائمة المهام",nt:"لا توجد مهام حالياً",op:"افتح",vc:"تحقق",co:"استلام",dn:"✅ تم",of:"⚠️ افتح المهمة أولاً.",to:(r,s)=>`✅ تم التحقق! +${r} ${s}`,rh:"🎁 ادعُ أصدقاءك واكسب",rcl:"الإحالات",rbl:"لكل إحالة",rt:(v,s)=>`الإجمالي: ${v} ${s}`,ri:(v,s)=>`وصديقك يحصل على +${v} ${s}!`,rlt:"🔗 رابط الإحالة",rle:"غير متاح",cb:"📋 نسخ",sb:"📤 مشاركة",cp:"✅ تم النسخ!",cm:"انسخ يدوياً.",sh:s=>`اجمع ${s} مجاناً!`,wt:"👛 محفظة TON",ws:a=>`المحفوظة: ${a}`,wo:"✅ تم ربط المحفظة",vt:"🛡️ توثيق الحساب (مطلوب للسحب)",vd:s=>`أرسل 0.05 TON لتوثيق حسابك ومنع البوتات، واحصل على +500 ${s}!`,vdone:"✅ حسابك موثق ومؤهل للسحب",vbtn:"💎 ادفع 0.05 TON",vchk:"🔄 فحص الدفع",vcw:"⚠️ اربط المحفظة أولاً!",vwait:"⏳ جاري التأكيد...",vok:s=>`🎉 تم التوثيق +500 ${s}!`,vno:"لم تصل بعد، انتظر ثوانٍ واضغط فحص."},
+      en:{btn:"🌐 EN ▾",m:"🏠 Home",t:"🎁 Earn",r:"👥 Invite",w:"👛 Wallet",rl:"MINED",rdy:"READY",lt:(l,tot)=>`${ti(l)} Lv.${l}/${tot} ⓘ`,ln:(b,m)=>`${b}/${m} to next`,lmax:"👑 Max level!",lmt:"🏆 Mining Levels (20)",lmr:(m,s)=>`Min: ${m}+ ${s}`,lrow:l=>`${ti(l)} Level ${l}`,mn:(r,s)=>`🔥 CLAIM ${r} ${s}`,mw:t=>`⏳ Next in ${t}`,mo:(r,s)=>`🎉 Collected ${r} ${s}!`,wc:"💳 Connect",adt:"Watch & Earn",adb:"▶ COMING SOON (WATCH AD)",adsoon:"⏳ Video ads coming soon!",ckt:"Daily Check-in",cks:"Every 24h",ckb:"CHECK IN",ckdn:"✅ Claimed",tst:"Daily Tasks",nt:"No tasks",op:"START",vc:"VERIFY",co:"CLAIM",dn:"✅ Done",of:"⚠️ Open task first.",to:(r,s)=>`✅ Verified! +${r} ${s}`,rh:"🎁 Invite & Earn",rcl:"Referrals",rbl:"Per Referral",rt:(v,s)=>`Total: ${v} ${s}`,ri:(v,s)=>`Friend gets +${v} ${s}!`,rlt:"🔗 Referral Link",rle:"Unavailable",cb:"📋 Copy",sb:"📤 Share",cp:"✅ Copied!",cm:"Copy manually.",sh:s=>`Earn ${s} free!`,wt:"👛 TON Wallet",ws:a=>`Saved: ${a}`,wo:"✅ Connected",vt:"🛡️ Verification (Required to Withdraw)",vd:s=>`Send 0.05 TON to verify & get +500 ${s}!`,vdone:"✅ Verified & eligible",vbtn:"💎 Pay 0.05 TON",vchk:"🔄 Check",vcw:"⚠️ Connect wallet first!",vwait:"⏳ Confirming...",vok:s=>`🎉 Verified! +500 ${s}!`,vno:"Not found yet. Try again in a few seconds."},
+      ru:{btn:"🌐 RU ▾",m:"🏠 Главная",t:"🎁 Задания",r:"👥 Друзья",w:"👛 Кошелёк",rl:"ДОБЫЧА",rdy:"ГОТОВ",lt:(l,tot)=>`${ti(l)} Ур.${l}/${tot} ⓘ`,ln:(b,m)=>`${b}/${m} до след.`,lmax:"👑 Макс. уровень!",lmt:"🏆 Уровни (20)",lmr:(m,s)=>`От ${m} ${s}`,lrow:l=>`${ti(l)} Уровень ${l}`,mn:(r,s)=>`🔥 ЗАБРАТЬ ${r} ${s}`,mw:t=>`⏳ Через ${t}`,mo:(r,s)=>`🎉 Получено ${r} ${s}!`,wc:"💳 Кошелёк",adt:"Смотри и зарабатывай",adb:"▶ СКОРО (РЕКЛАМА)",adsoon:"⏳ Скоро будет доступно!",ckt:"Ежедневный вход",cks:"Каждые 24 ч.",ckb:"ЗАБРАТЬ",ckdn:"✅ Получено",tst:"Задания",nt:"Нет заданий",op:"СТАРТ",vc:"ПРОВЕРИТЬ",co:"ЗАБРАТЬ",dn:"✅ Готово",of:"⚠️ Сначала откройте.",to:(r,s)=>`✅ +${r} ${s}`,rh:"🎁 Приглашайте друзей",rcl:"Рефералы",rbl:"За друга",rt:(v,s)=>`Всего: ${v} ${s}`,ri:(v,s)=>`Друг получит +${v} ${s}!`,rlt:"🔗 Ссылка",rle:"Ошибка",cb:"📋 Копировать",sb:"📤 Поделиться",cp:"✅ Скопировано!",cm:"Скопируйте вручную.",sh:s=>`Собирай ${s}!`,wt:"👛 Кошелёк TON",ws:a=>`Сохранён: ${a}`,wo:"✅ Подключён",vt:"🛡️ Верификация (для вывода)",vd:s=>`Отправьте 0.05 TON и получите +500 ${s}!`,vdone:"✅ Подтверждён",vbtn:"💎 Оплатить 0.05 TON",vchk:"🔄 Проверить",vcw:"⚠️ Подключите кошелёк!",vwait:"⏳ Проверка...",vok:s=>`🎉 +500 ${s}!`,vno:"Не найдено. Попробуйте через пару секунд."}
     };
-
-    const tr = (k,...a) => typeof i18n[lang][k]==="function" ? i18n[lang][k](...a) : i18n[lang][k];
-    function toggleMenu(e){ e.stopPropagation(); document.getElementById("langMenu").classList.toggle("open"); }
-    document.addEventListener("click", ()=>document.getElementById("langMenu").classList.remove("open"));
-    function setLang(l){ lang=l; localStorage.setItem("app_lang",l); document.getElementById("langMenu").classList.remove("open"); applyLang(); }
+    const tr=(k,...a)=>typeof i18n[lang][k]==="function"?i18n[lang][k](...a):i18n[lang][k];
+    function toggleMenu(e){e.stopPropagation();document.getElementById("langMenu").classList.toggle("open")}
+    document.addEventListener("click",()=>document.getElementById("langMenu").classList.remove("open"));
+    function setLang(l){lang=l;localStorage.setItem("app_lang",l);document.getElementById("langMenu").classList.remove("open");applyLang()}
     function applyLang(){
-      document.documentElement.lang=lang; document.documentElement.dir=lang==="ar"?"rtl":"ltr";
+      document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr";
       document.getElementById("langBtn").textContent=tr("btn");
-      document.querySelectorAll(".lang-opt").forEach(o=>{ const c=o.dataset.lang===lang; o.classList.toggle("active",c); o.querySelector(".chk").textContent=c?"✓":""; });
+      document.querySelectorAll(".lang-opt").forEach(o=>{const c=o.dataset.lang===lang;o.classList.toggle("active",c);o.querySelector(".chk").textContent=c?"✓":"";});
       [["nav-mine","m"],["nav-tasks","t"],["nav-ref","r"],["nav-wallet","w"],["ringLbl","rl"],["adTitle","adt"],["adBtn","adb"],["tasksSecTitle","tst"],["refHeaderTitle","rh"],["refCountLbl","rcl"],["refBonusLbl","rbl"],["refLinkTitle","rlt"],["copyRefBtn","cb"],["shareRefBtn","sb"],["walletTitle","wt"],["verTitle","vt"]].forEach(([id,k])=>document.getElementById(id).textContent=tr(k));
-      if(st.me) renderMe(st.me); if(st.tasks.length) renderTasks(st.tasks);
+      if(st.me)renderMe(st.me);if(st.tasks.length)renderTasks(st.tasks);updMine();
     }
-    function openLvlModal(){
-      const list=st.me?.levels||[], curL=st.me?.level?.level||1, base=st.me?.baseReward||50;
-      document.getElementById("lvlModalTitle").textContent=tr("lmt");
-      document.getElementById("lvlModalBody").innerHTML=list.map(x=>`<div class="lvl-item ${x.level===curL?"cur":""}"><div><b>${tr("lrow",x.level)}</b><div style="font-size:11px;color:var(--mut)">${tr("lmr",x.min,st.symbol)}</div></div><div style="text-align:end;color:#fbbf24;font-weight:800">⚡ ${x.mult}x
+    function openLvlModal(){const list=st.me?.levels||[],curL=st.me?.level?.level||1,base=st.me?.baseReward||50;document.getElementById("lvlModalTitle").textContent=tr("lmt");document.getElementById("lvlModalBody").innerHTML=list.map(x=>`<div class="lvl-item ${x.level===curL?"cur":""}"><div><b>${tr("lrow",x.level)}</b><div style="font-size:11px;color:var(--mut)">${tr("lmr",x.min,st.symbol)}</div></div><div style="text-align:end;color:#fbbf24;font-weight:800">⚡ ${x.mult}x<div style="font-size:11px;color:var(--ok)">+${Math.round(base*x.mult)} ${st.symbol}</div></div></div>`).join("");document.getElementById("lvlModal").classList.add("open")}
+    function closeLvlModal(){document.getElementById("lvlModal").classList.remove("open")}
+    function toast(msg,type="ok"){const e=document.getElementById("toast");e.textContent=msg;e.className="toast "+type;setTimeout(()=>e.className="toast",3500)}
+    async function api(u,o={}){const r=await fetch(u,{...o,headers:{"Content-Type":"application/json","x-telegram-init-data":initData,...(o.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Error");return d}
+    function switchTab(n,b){document.querySelectorAll(".section").forEach(s=>s.classList.remove("active"));document.querySelectorAll(".nav button").forEach(x=>x.classList.remove("active"));document.getElementById("tab-"+n).classList.add("active");b.classList.add("active");if(n==="tasks")loadTasks()}
+    const fmt=s=>[s/3600,(s%3600)/60,s%60].map(v=>String(Math.floor(v)).padStart(2,"0")).join(":");
+    function updMine(){
+      const b=document.getElementById("mineBtn"),dot=document.getElementById("stDot"),stt=document.getElementById("stText"),rw=document.getElementById("ringWrap"),rwd=st.me?.miningReward||50;
+      if(st.canMine||st.sec<=0){b.disabled=false;b.textContent=tr("mn",rwd,st.symbol);dot.className="dot";stt.textContent=tr("rdy");rw.style.background="conic-gradient(var(--gold) 0%, var(--pri2) 100%)";}
+      else{b.disabled=true;b.textContent=tr("mw",fmt(st.sec));dot.className="dot wait";stt.textContent=fmt(st.sec);const p=Math.min(100,Math.max(2,Math.round(((st.cool-st.sec)/st.cool)*100)));rw.style.background=`conic-gradient(var(--gold) ${p}%, rgba(255,255,255,.08) ${p}%)`;}
+    }
+    function renderVerify(v){document.getElementById("verDesc").textContent=tr("vd",st.symbol);document.getElementById("verArea").innerHTML=v?`<div class="done-badge">${tr("vdone")}</div>`:`<div class="task-actions"><button class="btn" onclick="payVerify()">${tr("vbtn")}</button><button class="btn btn-outline" onclick="checkVerify(true)">${tr("vchk")}</button></div>`}
+    function renderMe(d){
+      st.me=d;st.symbol=d.tokenSymbol;st.canMine=d.user.canMine;st.sec=d.user.secondsUntilNextMine;st.cool=d.miningCooldownSeconds||86400;
+      document.getElementById("avatarBox").innerHTML=tgUser.photo_url?`<img src="${tgUser.photo_url}" alt="u">`:(d.user.firstName?.[0]||"U");
+      document.getElementById("welcomeText").textContent=d.user.firstName+(d.user.isVerified?" ✅":"");
+      document.getElementById("uHandle").textContent=tgUser.username?"@"+tgUser.username:`ID: ${d.user.id}`;
+      document.getElementById("balanceText").textContent=`${d.user.balance} ${d.tokenSymbol}`;
+      document.getElementById("adEarned").textContent=`0 ${d.tokenSymbol}`;
+      document.getElementById("ringVal").textContent=d.miningReward;document.getElementById("ringSym").textContent=d.tokenSymbol;
+      document.getElementById("tokenNameTxt").textContent=d.tokenName;document.getElementById("tokenSymTxt").textContent="$"+d.tokenSymbol;document.getElementById("coinMiniSym").textContent=d.tokenSymbol;
+      const w=d.user.tonWallet;document.getElementById("topWalletBtn").textContent=w?`💳 ${w.slice(0,4)}...${w.slice(-4)}`:tr("wc");
+      if(d.level){
+        document.getElementById("lvlPill").textContent=tr("lt",d.level.level,d.levels?.length||20);
+        document.getElementById("lvlMult").textContent=`⚡ BOOST ${d.level.multiplier}x`;document.getElementById("multChip").textContent=`⚡ ${d.level.multiplier}x`;
+        if(d.level.nextMin){const pct=Math.min(100,Math.max(0,((d.user.balance-d.level.currentMin)/(d.level.nextMin-d.level.currentMin))*100));document.getElementById("lvlProg").style.width=pct+"%";document.getElementById("lvlSub").textContent=tr("ln",d.user.balance,d.level.nextMin);}
+        else{document.getElementById("lvlProg").style.width="100%";document.getElementById("lvlSub").textContent=tr("lmax");}
+      }
+      const ib=d.referralBonusInviter||0,ie=d.referralBonusInvitee||0,rf=d.user.referrals||0;
+      document.getElementById("refCountVal").textContent=rf;document.getElementById("refBonusVal").textContent=`+${ib} ${d.tokenSymbol}`;
+      document.getElementById("refTotalEarned").textContent=tr("rt",rf*ib,d.tokenSymbol);document.getElementById("refInviteeNote").textContent=ie>0?tr("ri",ie,d.tokenSymbol):"";
+      st.refLink=d.botUsername?`https://t.me/${d.botUsername}?start=ref_${d.user.id}`:"";document.getElementById("refLinkBox").textContent=st.refLink||tr("rle");
+      if(w)document.getElementById("walletAddr").textContent=tr("ws",w);
+      renderVerify(Boolean(d.user.isVerified));updMine();
+    }
+    async function loadMe(){try{renderMe(await api("/api/me"));if(timer)clearInterval(timer);timer=setInterval(()=>{if(st.sec>0){st.sec--;if(st.sec===0)st.canMine=true;updMine()}},1000)}catch(e){toast(e.message,"error")}}
+    async function copyRefLink(){if(!st.refLink)return;try{await navigator.clipboard.writeText(st.refLink);toast(tr("cp"))}catch{toast(tr("cm"),"error")}}
+    function shareRefLink(){if(!st.refLink)return;const u=`https://t.me/share/url?url=${encodeURIComponent(st.refLink)}&text=${encodeURIComponent(tr("sh",st.symbol))}`;tg?.openTelegramLink?tg.openTelegramLink(u):window.open(u,"_blank")}
+    async function doMine(){try{const r=await api("/api/mine",{method:"POST"});toast(tr("mo",r.reward,st.symbol));await loadMe()}catch(e){toast(e.message,"error")}}
+    function openTaskUrl(id,u){localStorage.setItem("opened_"+id,"1");(u.includes("t.me/")&&tg?.openTelegramLink)?tg.openTelegramLink(u):(tg?.openLink?tg.openLink(u):window.open(u,"_blank"))}
+    async function claimTask(id,hu,vt){if(hu&&!vt&&!localStorage.getItem("opened_"+id)){toast(tr("of"),"error");return}try{const r=await api(`/api/tasks/${encodeURIComponent(id)}/claim`,{method:"POST"});toast(tr("to",r.reward,st.symbol));await Promise.all([loadMe(),loadTasks()])}catch(e){toast(e.message,"error")}}
+    const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    function renderTasks(tasks){
+      st.tasks=tasks;const ck=tasks.find(t=>t.id==="daily_checkin"),list=tasks.filter(t=>t.id!=="daily_checkin"),ckEl=document.getElementById("checkinCard");
+      if(ck){ckEl.style.display="block";ckEl.innerHTML=`<div class="checkin-row"><div><div style="font-weight:800;font-size:15px">📅 ${tr("ckt")}</div><div style="font-size:12px;color:var(--mut);margin-top:3px">${tr("cks")} • <b style="color:#fbbf24">+${ck.reward} ${esc(st.symbol)}</b></div></div>${ck.completed?`<div class="done-pill">${tr("ckdn")}</div>`:`<button class="btn btn-sm" onclick='claimTask("daily_checkin",false,false)'>${tr("ckb")}</button>`}</div>`}else ckEl.style.display="none";
+      const c=document.getElementById("tasksList");if(!list.length){c.innerHTML=`<div style="text-align:center;color:var(--mut);font-size:13px;padding:10px">${tr("nt")}</div>`;return}
+      c.innerHTML=list.map(t=>{const hu=Boolean(t.url&&t.url.trim()),ico=(t.verify_telegram||t.url?.includes("t.me"))?"✈️":"🔗",right=t.completed?`<div class="done-pill">${tr("dn")}</div>`:(hu?`<button class="btn btn-outline btn-sm" onclick='openTaskUrl(${JSON.stringify(t.id)},${JSON.stringify(t.url)})'>${tr("op")}</button><button class="btn btn-sm" onclick='claimTask(${JSON.stringify(t.id)},true,${Boolean(t.verify_telegram)})'>${tr("vc")}</button>`:`<button class="btn btn-sm" onclick='claimTask(${JSON.stringify(t.id)},false,false)'>${tr("co")}</button>`);return `<div class="task-item"><div class="task-l"><div class="ico-box">${ico}</div><div style="min-width:0"><div class="task-title">${esc(t.title)}</div><div class="task-rwd">+${t.reward} ${esc(st.symbol)}</div></div></div><div class="task-r">${right}</div></div>`}).join("");
+    }
+    async function loadTasks(){try{renderTasks((await api("/api/tasks")).tasks)}catch(e){document.getElementById("tasksList").innerHTML=`<div style="color:var(--err)">${esc(e.message)}</div>`}}
+    applyLang();loadMe();loadTasks();
+    try{tc=new TON_CONNECT_UI.TonConnectUI({manifestUrl:location.origin+"/tonconnect-manifest.json",buttonRootId:"ton-connect"});tc.onStatusChange(async w=>{if(w?.account?.address){try{await api("/api/wallet",{method:"POST",body:JSON.stringify({address:w.account.address})});document.getElementById("walletAddr").textContent=tr("ws",w.account.address);document.getElementById("topWalletBtn").textContent=`💳 ${w.account.address.slice(0,4)}...${w.account.address.slice(-4)}`;toast(tr("wo"))}catch(e){toast(e.message,"error")}}})}catch(e){}
+    async function checkVerify(m=false){try{const r=await api("/api/verify/check",{method:"POST"});if(r.verified){toast(tr("vok",st.symbol));await loadMe();return true}if(m)toast(tr("vno"),"error")}catch(e){if(m)toast(e.message,"error")}return false}
+    async function payVerify(){if(!tc?.wallet?.account?.address){toast(tr("vcw"),"error");return}try{const d=await api("/api/verify/start",{method:"POST"});await tc.sendTransaction({validUntil:Math.floor(Date.now()/1000)+300,messages:[{address:d.receiver,amount:d.amount,payload:d.payload}]});toast(tr("vwait"));for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,4500));if(await checkVerify(false))return}toast(tr("vno"),"error")}catch(e){toast(e.message,"error")}}
+  </script>
+</body>
+                                                                                                                               </html>
