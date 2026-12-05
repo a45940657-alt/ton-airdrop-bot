@@ -13,10 +13,10 @@ declare global {
   }
 }
 
-const VERIFY_AMOUNT_NANO = "50000000"; // 0.05 TON
+const VERIFY_AMOUNT_NANO = "50000000";
 const VERIFY_BONUS = 500;
+const REF_MILESTONES: Record<number, number> = { 50: 1000, 100: 2500, 250: 5000, 500: 10000, 1000: 25000 };
 
-// يمكنك تعديل قيم المستويات الـ 20 لاحقاً من هنا مباشرة
 const LEVELS = [
   { level: 1, min: 0, mult: 1 },
   { level: 2, min: 500, mult: 1.2 },
@@ -45,13 +45,7 @@ function getLevelInfo(balance: number, baseReward: number) {
   for (let i = 0; i < LEVELS.length; i++) if (balance >= LEVELS[i].min) idx = i;
   const cur = LEVELS[idx];
   const next = LEVELS[idx + 1] || null;
-  return {
-    level: cur.level,
-    multiplier: cur.mult,
-    reward: Math.round(baseReward * cur.mult),
-    currentMin: cur.min,
-    nextMin: next ? next.min : null,
-  };
+  return { level: cur.level, multiplier: cur.mult, reward: Math.round(baseReward * cur.mult), currentMin: cur.min, nextMin: next ? next.min : null };
 }
 
 let cachedBotUsername = "";
@@ -70,10 +64,7 @@ function verifyTelegramInitData(initData: string, botToken: string) {
   const hash = params.get("hash");
   if (!hash) return null;
   params.delete("hash");
-  const dataCheckString = Array.from(params.entries())
-    .sort(([a], [b]) => a.localeCompare(b))
-    .map(([k, v]) => `${k}=${v}`)
-    .join("\n");
+  const dataCheckString = Array.from(params.entries()).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => `${k}=${v}`).join("\n");
   const secretKey = crypto.createHmac("sha256", "WebAppData").update(botToken).digest();
   const expectedHash = crypto.createHmac("sha256", secretKey).update(dataCheckString).digest("hex");
   if (expectedHash !== hash) return null;
@@ -86,9 +77,7 @@ function extractTaskChannel(task: { id: string; url?: string | null }): string |
     const m = task.url.match(/t\.me\/([A-Za-z0-9_]+)/i);
     if (m && m[1]) return m[1];
   }
-  if (task.id === "join_channel" && config.channelUsername) {
-    return config.channelUsername.replace(/^@/, "");
-  }
+  if (task.id === "join_channel" && config.channelUsername) return config.channelUsername.replace(/^@/, "");
   return null;
 }
 
@@ -98,8 +87,7 @@ async function isUserInChannel(userId: number, channel: string): Promise<boolean
   try {
     const resp = await fetch(url);
     const data = (await resp.json()) as { ok: boolean; result?: { status?: string } };
-    if (!data.ok || !data.result?.status) return false;
-    return ["member", "administrator", "creator"].includes(data.result.status);
+    return Boolean(data.ok && data.result?.status && ["member", "administrator", "creator"].includes(data.result.status));
   } catch {
     return false;
   }
@@ -125,9 +113,16 @@ export function createServer() {
   app.get("/api/me", async (req, res) => {
     const uid = req.telegramUser!.id;
     const user = await queryOne<any>("SELECT * FROM users WHERE telegram_id = $1", [uid]);
-    const refCount = await queryOne<{ total: number }>("SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1", [uid]);
+    const refUsers = await query<{ first_name: string; username: string | null; last_mine_at: number }>(
+      "SELECT first_name, username, last_mine_at FROM users WHERE referrer_id = $1 ORDER BY created_at DESC LIMIT 50",
+      [uid]
+    );
+    const activeRefs = refUsers.filter((u) => Number(u.last_mine_at || 0) > 0).length;
+    const claimedM = await query<{ task_id: string }>(
+      "SELECT task_id FROM user_tasks WHERE telegram_id = $1 AND task_id LIKE 'ref_m_%'",
+      [uid]
+    );
     const botUsername = await getBotUsername();
-
     const now = Math.floor(Date.now() / 1000);
     const balance = Number(user.balance || 0);
     const nextMineAt = Number(user.last_mine_at || 0) + config.miningCooldownSeconds;
@@ -145,59 +140,93 @@ export function createServer() {
       botUsername,
       level: levelInfo,
       levels: LEVELS,
+      milestones: Object.entries(REF_MILESTONES).map(([target, reward]) => ({
+        target: Number(target),
+        reward,
+        claimed: claimedM.some((c) => c.task_id === `ref_m_${target}`),
+      })),
       user: {
         id: Number(user.telegram_id),
         firstName: user.first_name,
         balance,
         tonWallet: user.ton_wallet,
         isVerified: Boolean(user.is_verified),
-        referrals: refCount?.total ?? 0,
+        referrals: refUsers.length,
+        activeReferrals: activeRefs,
+        inactiveReferrals: refUsers.length - activeRefs,
+        network: refUsers.slice(0, 20).map((u) => ({
+          name: u.first_name,
+          username: u.username,
+          active: Number(u.last_mine_at || 0) > 0,
+        })),
         canMine: now >= nextMineAt,
         secondsUntilNextMine: Math.max(0, nextMineAt - now),
       },
     });
   });
 
+  app.post("/api/referrals/milestone/:target", async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const target = Number(req.params.target);
+    const reward = REF_MILESTONES[target];
+    if (!reward) return res.status(404).json({ error: "Milestone not found" });
+
+    const activeRow = await queryOne<{ total: number }>(
+      "SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1 AND last_mine_at > 0",
+      [uid]
+    );
+    if ((activeRow?.total ?? 0) < target) {
+      return res.status(400).json({ error: "Not enough active referrals yet" });
+    }
+    const taskId = `ref_m_${target}`;
+    const existing = await queryOne("SELECT 1 FROM user_tasks WHERE telegram_id = $1 AND task_id = $2", [uid, taskId]);
+    if (existing) return res.status(400).json({ error: "Already claimed" });
+
+    await dbReady;
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query(
+        "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, 'once')",
+        [uid, taskId, Math.floor(Date.now() / 1000)]
+      );
+      await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [reward, uid]);
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
+    res.json({ claimed: true, reward });
+  });
+
   app.post("/api/mine", async (req, res) => {
     const uid = req.telegramUser!.id;
     const now = Math.floor(Date.now() / 1000);
-    const user = await queryOne<{ last_mine_at: number; balance: number }>(
-      "SELECT last_mine_at, balance FROM users WHERE telegram_id = $1",
-      [uid]
-    );
+    const user = await queryOne<{ last_mine_at: number; balance: number }>("SELECT last_mine_at, balance FROM users WHERE telegram_id = $1", [uid]);
     const balance = Number(user?.balance || 0);
     const nextMineAt = Number(user?.last_mine_at || 0) + config.miningCooldownSeconds;
-    if (now < nextMineAt) {
-      return res.status(429).json({ error: "Mining cooldown active", secondsRemaining: nextMineAt - now });
-    }
+    if (now < nextMineAt) return res.status(429).json({ error: "Mining cooldown active", secondsRemaining: nextMineAt - now });
     const levelInfo = getLevelInfo(balance, config.miningReward);
     const newBalance = balance + levelInfo.reward;
     await execute("UPDATE users SET balance = $1, last_mine_at = $2 WHERE telegram_id = $3", [newBalance, now, uid]);
-
-    res.json({
-      reward: levelInfo.reward,
-      balance: newBalance,
-      secondsUntilNextMine: config.miningCooldownSeconds,
-      level: getLevelInfo(newBalance, config.miningReward),
-    });
+    res.json({ reward: levelInfo.reward, balance: newBalance, secondsUntilNextMine: config.miningCooldownSeconds, level: getLevelInfo(newBalance, config.miningReward) });
   });
 
   app.get("/api/tasks", async (req, res) => {
     const uid = req.telegramUser!.id;
     const today = new Date().toISOString().slice(0, 10);
     const tasks = await query<any>("SELECT * FROM tasks");
-    const doneRows = await query<{ task_id: string }>(
-      "SELECT task_id FROM user_tasks WHERE telegram_id = $1 AND (day_key = 'once' OR day_key = $2)",
-      [uid, today]
-    );
+    const doneRows = await query<{ task_id: string }>("SELECT task_id FROM user_tasks WHERE telegram_id = $1 AND (day_key = 'once' OR day_key = $2)", [uid, today]);
     const doneSet = new Set(doneRows.map((r) => r.task_id));
-    const result = tasks.map((t) => {
-      const url = t.id === "join_channel" && config.channelUsername && !t.url
-        ? `https://t.me/${config.channelUsername.replace(/^@/, "")}`
-        : t.url;
-      return { ...t, url, completed: doneSet.has(t.id) };
+    res.json({
+      tasks: tasks.map((t) => ({
+        ...t,
+        url: t.id === "join_channel" && config.channelUsername && !t.url ? `https://t.me/${config.channelUsername.replace(/^@/, "")}` : t.url,
+        completed: doneSet.has(t.id),
+      })),
     });
-    res.json({ tasks: result });
   });
 
   app.post("/api/tasks/:id/claim", async (req, res) => {
@@ -207,30 +236,20 @@ export function createServer() {
 
     if (task.verify_telegram || task.id === "join_channel") {
       const channel = extractTaskChannel(task);
-      if (channel) {
-        const joined = await isUserInChannel(uid, channel);
-        if (!joined) {
-          return res.status(400).json({ error: "يرجى الانضمام إلى القناة أولاً ثم الضغط على تحقق واستلام." });
-        }
+      if (channel && !(await isUserInChannel(uid, channel))) {
+        return res.status(400).json({ error: "يرجى الانضمام إلى القناة أولاً ثم الضغط على تحقق واستلام." });
       }
     }
-
     const today = new Date().toISOString().slice(0, 10);
     const dayKey = task.type === "daily" ? today : "once";
-    const existing = await queryOne(
-      "SELECT 1 FROM user_tasks WHERE telegram_id = $1 AND task_id = $2 AND day_key = $3",
-      [uid, task.id, dayKey]
-    );
+    const existing = await queryOne("SELECT 1 FROM user_tasks WHERE telegram_id = $1 AND task_id = $2 AND day_key = $3", [uid, task.id, dayKey]);
     if (existing) return res.status(400).json({ error: "Task already claimed" });
 
     await dbReady;
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      await client.query(
-        "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, $4)",
-        [uid, task.id, Math.floor(Date.now() / 1000), dayKey]
-      );
+      await client.query("INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, $4)", [uid, task.id, Math.floor(Date.now() / 1000), dayKey]);
       await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [task.reward, uid]);
       await client.query("COMMIT");
     } catch (e) {
@@ -254,16 +273,10 @@ export function createServer() {
     const receiver = (process.env.RECEIVER_WALLET || "").trim();
     if (!receiver) return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
     const uid = req.telegramUser!.id;
-    const user = await queryOne<{ is_verified: number; verify_code: string | null }>(
-      "SELECT is_verified, verify_code FROM users WHERE telegram_id = $1",
-      [uid]
-    );
+    const user = await queryOne<{ is_verified: number; verify_code: string | null }>("SELECT is_verified, verify_code FROM users WHERE telegram_id = $1", [uid]);
     if (user?.is_verified) return res.status(400).json({ error: "Account already verified" });
-
     const memo = user?.verify_code || `verify_${uid}`;
-    if (!user?.verify_code) {
-      await execute("UPDATE users SET verify_code = $1 WHERE telegram_id = $2", [memo, uid]);
-    }
+    if (!user?.verify_code) await execute("UPDATE users SET verify_code = $1 WHERE telegram_id = $2", [memo, uid]);
     const payload = beginCell().storeUint(0, 32).storeStringTail(memo).endCell().toBoc().toString("base64");
     res.json({ receiver, amount: VERIFY_AMOUNT_NANO, payload, memo });
   });
@@ -272,34 +285,20 @@ export function createServer() {
     const receiver = (process.env.RECEIVER_WALLET || "").trim();
     if (!receiver) return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
     const uid = req.telegramUser!.id;
-    const user = await queryOne<{ is_verified: number; verify_code: string | null }>(
-      "SELECT is_verified, verify_code FROM users WHERE telegram_id = $1",
-      [uid]
-    );
+    const user = await queryOne<{ is_verified: number; verify_code: string | null }>("SELECT is_verified, verify_code FROM users WHERE telegram_id = $1", [uid]);
     if (user?.is_verified) return res.json({ verified: true, already: true });
-
     const memo = user?.verify_code || `verify_${uid}`;
     const headers: Record<string, string> = {};
     if (process.env.TONCENTER_API_KEY) headers["X-API-Key"] = process.env.TONCENTER_API_KEY;
-
-    const url = `https://toncenter.com/api/v2/getTransactions?address=${encodeURIComponent(receiver)}&limit=30`;
-    const resp = await fetch(url, { headers });
+    const resp = await fetch(`https://toncenter.com/api/v2/getTransactions?address=${encodeURIComponent(receiver)}&limit=30`, { headers });
     const data = (await resp.json()) as { ok: boolean; result?: any[] };
     if (!data.ok || !Array.isArray(data.result)) return res.json({ verified: false, pending: true });
-
     for (const tx of data.result) {
-      const val = Number(tx?.in_msg?.value || 0);
-      const msg = String(tx?.in_msg?.message || "").trim();
-      const txHash = String(tx?.transaction_id?.hash || "");
+      const val = Number(tx?.in_msg?.value || 0), msg = String(tx?.in_msg?.message || "").trim(), txHash = String(tx?.transaction_id?.hash || "");
       if (val >= Number(VERIFY_AMOUNT_NANO) && msg === memo && txHash) {
         const used = await queryOne("SELECT telegram_id FROM users WHERE verify_tx_hash = $1", [txHash]);
         if (used) continue;
-
-        const updated = await execute(
-          `UPDATE users SET is_verified = 1, verify_tx_hash = $1, balance = balance + $2
-           WHERE telegram_id = $3 AND is_verified = 0`,
-          [txHash, VERIFY_BONUS, uid]
-        );
+        const updated = await execute(`UPDATE users SET is_verified = 1, verify_tx_hash = $1, balance = balance + $2 WHERE telegram_id = $3 AND is_verified = 0`, [txHash, VERIFY_BONUS, uid]);
         if (updated > 0) return res.json({ verified: true, bonus: VERIFY_BONUS });
       }
     }
@@ -307,4 +306,4 @@ export function createServer() {
   });
 
   return app;
-}
+       }
