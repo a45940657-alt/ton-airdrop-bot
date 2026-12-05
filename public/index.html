@@ -72,6 +72,7 @@
     .modal { background:#0d172c; border:1px solid #334155; border-radius:18px; width:100%; max-width:380px; padding:16px; }
     .modal-hd { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-weight:800; font-size:16px; }
     .modal-x { background:#1e293b; border:none; color:var(--txt); width:28px; height:28px; border-radius:50%; cursor:pointer; font-weight:700; }
+    .modal-body { max-height:62vh; overflow-y:auto; padding-inline-end:2px; }
     .lvl-item { display:flex; justify-content:space-between; align-items:center; background:#091122; border:1px solid var(--bd); border-radius:10px; padding:10px 12px; margin-bottom:8px; font-size:13px; }
     .lvl-item.cur { border-color:var(--pri2); background:rgba(0,152,234,.14); }
     .toast { position:fixed; top:14px; left:16px; right:16px; padding:12px 14px; border-radius:12px; font-size:13px; font-weight:600; z-index:999; display:none; text-align:center; }
@@ -109,7 +110,7 @@
   <div id="tab-mine" class="section active">
     <div class="card mine-card">
       <div class="mine-top">
-        <button id="lvlPill" class="tag-pill" onclick="openLvlModal()">🥉 Lv.1 ⓘ</button>
+        <button id="lvlPill" class="tag-pill" onclick="openLvlModal()">🥉 Lv.1/20 ⓘ</button>
         <div id="lvlMult" class="tag-pill tag-gold">⚡ BOOST 1x</div>
       </div>
       <div id="ringWrap" class="ring-wrap">
@@ -183,7 +184,7 @@
   <div id="lvlModal" class="modal-bg" onclick="if(event.target===this)closeLvlModal()">
     <div class="modal">
       <div class="modal-hd"><span id="lvlModalTitle"></span><button class="modal-x" onclick="closeLvlModal()">✕</button></div>
-      <div id="lvlModalBody"></div>
+      <div id="lvlModalBody" class="modal-body"></div>
     </div>
   </div>
 
@@ -202,23 +203,11 @@
     let lang = ["ar","en","ru"].includes(sl) ? sl : "ar";
     let st = { symbol:"TEMP", sec:0, cool:86400, canMine:false, refLink:"", me:null, tasks:[] }, timer = null;
 
-    const lvls = [
-      { level:1, key:"bronze", min:0, mult:1 },
-      { level:2, key:"silver", min:1000, mult:1.5 },
-      { level:3, key:"gold", min:5000, mult:2 },
-      { level:4, key:"platinum", min:15000, mult:3 },
-      { level:5, key:"diamond", min:50000, mult:5 }
-    ];
-    const lvlNames = {
-      ar: { bronze:"🥉 برونزي", silver:"🥈 فضي", gold:"🥇 ذهبي", platinum:"💎 بلاتيني", diamond:"👑 ماسي" },
-      en: { bronze:"🥉 Bronze", silver:"🥈 Silver", gold:"🥇 Gold", platinum:"💎 Platinum", diamond:"👑 Diamond" },
-      ru: { bronze:"🥉 Бронза", silver:"🥈 Серебро", gold:"🥇 Золото", platinum:"💎 Платина", diamond:"👑 Алмаз" }
-    };
-
+    const tierIcon = l => l<=4?"🥉":l<=8?"🥈":l<=12?"🥇":l<=16?"💎":"👑";
     const i18n = {
-      ar: { btn:"🌐 AR ▾", m:"🏠 الرئيسية", t:"🎁 المهام", r:"👥 الإحالات", w:"👛 المحفظة", rl:"المكافأة", rdy:"جاهز", lt:(l,n)=>`${n} • م${l} ⓘ`, ln:(b,m)=>`${b}/${m} للمستوى التالي`, lmax:"👑 أعلى مستوى!", lmt:"🏆 تفاصيل مستويات التعدين", lmr:(m,s)=>`الرصيد: ${m}+ ${s}`, mn:(r,s)=>`🔥 اجمع ${r} ${s}`, mw:t=>`⏳ متاح بعد ${t}`, mo:(r,s)=>`🎉 تم جمع ${r} ${s}!`, wc:"💳 ربط المحفظة", nt:"لا توجد مهام متاحة حالياً", d:"يومي", o:"مرة واحدة", tv:"تحقق تيليجرام", dn:"✅ تم إنجاز المهمة واستلام المكافأة", op:"🔗 افتح المهمة", vc:"✔️ تحقق واستلام", co:"✔️ استلام المكافأة", of:"⚠️ افتح المهمة أولاً ثم اضغط تحقق واستلام.", to:(r,s)=>`✅ تم التحقق وإضافة ${r} ${s}!`, rh:"🎁 ادعُ أصدقاءك واكسب المكافآت", rcl:"عدد الإحالات", rbl:"مكافأة كل إحالة", rt:(v,s)=>`إجمالي أرباح الإحالات: ${v} ${s}`, ri:(v,s)=>`كما يحصل صديقك على +${v} ${s} عند التسجيل!`, rlt:"🔗 رابط الإحالة الخاص بك", rle:"تعذّر جلب الرابط", cb:"📋 نسخ الرابط", sb:"📤 مشاركة", cp:"✅ تم نسخ الرابط!", cm:"انسخ الرابط يدوياً.", sh:s=>`انضم معي واجمع ${s} مجاناً!`, wt:"👛 ربط محفظة TON", ws:a=>`المحفظة المحفوظة: ${a}`, wo:"✅ تم ربط وحفظ المحفظة", vt:"🛡️ توثيق الحساب (مطلوب للسحب)", vd:s=>`أرسل 0.05 TON لتوثيق حسابك ومنع البوتات، واحصل فوراً على +500 ${s}!`, vdone:"✅ حسابك موثق ومؤهل للسحب عند الإطلاق", vbtn:"💎 ادفع 0.05 TON للتوثيق", vchk:"🔄 فحص الدفع", vcw:"⚠️ اربط محفظة TON أولاً!", vwait:"⏳ جاري تأكيد المعاملة على الشبكة...", vok:s=>`🎉 تم توثيق حسابك وإضافة +500 ${s}!`, vno:"لم تصل المعاملة بعد، انتظر ثوانٍ واضغط فحص الدفع." },
-      en: { btn:"🌐 EN ▾", m:"🏠 Home", t:"🎁 Earn", r:"👥 Invite", w:"👛 Wallet", rl:"MINED", rdy:"READY", lt:(l,n)=>`${n} • Lv.${l} ⓘ`, ln:(b,m)=>`${b}/${m} to next level`, lmax:"👑 Max level!", lmt:"🏆 Mining Levels", lmr:(m,s)=>`Min: ${m}+ ${s}`, mn:(r,s)=>`🔥 CLAIM ${r} ${s}`, mw:t=>`⏳ Next in ${t}`, mo:(r,s)=>`🎉 Collected ${r} ${s}!`, wc:"💳 Connect", nt:"No tasks available", d:"Daily", o:"Once", tv:"TG Verify", dn:"✅ Completed & claimed", op:"🔗 Open Task", vc:"✔️ Verify & Claim", co:"✔️ Claim", of:"⚠️ Open the task first, then tap Verify & Claim.", to:(r,s)=>`✅ Verified! +${r} ${s} added.`, rh:"🎁 Invite friends & earn rewards", rcl:"Referrals", rbl:"Per Referral", rt:(v,s)=>`Total earned: ${v} ${s}`, ri:(v,s)=>`Friend also gets +${v} ${s}!`, rlt:"🔗 Your Referral Link", rle:"Link unavailable", cb:"📋 Copy", sb:"📤 Share", cp:"✅ Link copied!", cm:"Copy manually above.", sh:s=>`Join me and earn ${s} free!`, wt:"👛 Connect TON Wallet", ws:a=>`Saved: ${a}`, wo:"✅ Wallet connected", vt:"🛡️ Account Verification (Required to Withdraw)", vd:s=>`Send 0.05 TON to verify your account, prevent bots, and get +500 ${s}!`, vdone:"✅ Verified & eligible for withdrawal", vbtn:"💎 Pay 0.05 TON to Verify", vchk:"🔄 Check Payment", vcw:"⚠️ Connect TON Wallet first!", vwait:"⏳ Confirming transaction on TON...", vok:s=>`🎉 Verified! +500 ${s} added!`, vno:"Payment not confirmed yet. Wait a few seconds and tap Check." },
-      ru: { btn:"🌐 RU ▾", m:"🏠 Главная", t:"🎁 Задания", r:"👥 Друзья", w:"👛 Кошелёк", rl:"ДОБЫЧА", rdy:"ГОТОВ", lt:(l,n)=>`${n} • Ур.${l} ⓘ`, ln:(b,m)=>`${b}/${m} до след. ур.`, lmax:"👑 Макс. уровень!", lmt:"🏆 Уровни майнинга", lmr:(m,s)=>`От ${m} ${s}`, mn:(r,s)=>`🔥 ЗАБРАТЬ ${r} ${s}`, mw:t=>`⏳ Через ${t}`, mo:(r,s)=>`🎉 Получено ${r} ${s}!`, wc:"💳 Кошелёк", nt:"Нет доступных заданий", d:"Ежедневно", o:"Разовое", tv:"Проверка TG", dn:"✅ Выполнено", op:"🔗 Открыть", vc:"✔️ Проверить", co:"✔️ Получить", of:"⚠️ Сначала откройте задание.", to:(r,s)=>`✅ Проверено! +${r} ${s}`, rh:"🎁 Приглашайте друзей", rcl:"Рефералы", rbl:"За друга", rt:(v,s)=>`Всего заработано: ${v} ${s}`, ri:(v,s)=>`Друг также получит +${v} ${s}!`, rlt:"🔗 Ваша ссылка", rle:"Ошибка ссылки", cb:"📋 Копировать", sb:"📤 Поделиться", cp:"✅ Скопировано!", cm:"Скопируйте вручную.", sh:s=>`Собирай ${s} бесплатно!`, wt:"👛 Кошелёк TON", ws:a=>`Кошелёк: ${a}`, wo:"✅ Кошелёк подключён", vt:"🛡️ Верификация (нужна для вывода)", vd:s=>`Отправьте 0.05 TON для защиты от ботов и получите +500 ${s}!`, vdone:"✅ Аккаунт подтверждён", vbtn:"💎 Оплатить 0.05 TON", vchk:"🔄 Проверить оплату", vcw:"⚠️ Сначала подключите кошелёк!", vwait:"⏳ Проверка транзакции в сети...", vok:s=>`🎉 Подтверждено! +500 ${s}!`, vno:"Транзакция ещё не найдена. Попробуйте через пару секунд." }
+      ar: { btn:"🌐 AR ▾", m:"🏠 الرئيسية", t:"🎁 المهام", r:"👥 الإحالات", w:"👛 المحفظة", rl:"المكافأة", rdy:"جاهز", lt:(l,tot)=>`${tierIcon(l)} المستوى ${l}/${tot} ⓘ`, ln:(b,m)=>`${b}/${m} للمستوى التالي`, lmax:"👑 وصلت لأعلى مستوى!", lmt:"🏆 مستويات التعدين (20 مستوى)", lmr:(m,s)=>`الرصيد المطلوب: ${m}+ ${s}`, lrow:(l)=>`${tierIcon(l)} المستوى ${l}`, mn:(r,s)=>`🔥 اجمع ${r} ${s}`, mw:t=>`⏳ متاح بعد ${t}`, mo:(r,s)=>`🎉 تم جمع ${r} ${s}!`, wc:"💳 ربط المحفظة", nt:"لا توجد مهام متاحة حالياً", d:"يومي", o:"مرة واحدة", tv:"تحقق تيليجرام", dn:"✅ تم إنجاز المهمة واستلام المكافأة", op:"🔗 افتح المهمة", vc:"✔️ تحقق واستلام", co:"✔️ استلام المكافأة", of:"⚠️ افتح المهمة أولاً ثم اضغط تحقق واستلام.", to:(r,s)=>`✅ تم التحقق وإضافة ${r} ${s}!`, rh:"🎁 ادعُ أصدقاءك واكسب المكافآت", rcl:"عدد الإحالات", rbl:"مكافأة كل إحالة", rt:(v,s)=>`إجمالي أرباح الإحالات: ${v} ${s}`, ri:(v,s)=>`كما يحصل صديقك على +${v} ${s} عند التسجيل!`, rlt:"🔗 رابط الإحالة الخاص بك", rle:"تعذّر جلب الرابط", cb:"📋 نسخ الرابط", sb:"📤 مشاركة", cp:"✅ تم نسخ الرابط!", cm:"انسخ الرابط يدوياً.", sh:s=>`انضم معي واجمع ${s} مجاناً!`, wt:"👛 ربط محفظة TON", ws:a=>`المحفظة المحفوظة: ${a}`, wo:"✅ تم ربط وحفظ المحفظة", vt:"🛡️ توثيق الحساب (مطلوب للسحب)", vd:s=>`أرسل 0.05 TON لتوثيق حسابك ومنع البوتات، واحصل فوراً على +500 ${s}!`, vdone:"✅ حسابك موثق ومؤهل للسحب عند الإطلاق", vbtn:"💎 ادفع 0.05 TON للتوثيق", vchk:"🔄 فحص الدفع", vcw:"⚠️ اربط محفظة TON أولاً!", vwait:"⏳ جاري تأكيد المعاملة على الشبكة...", vok:s=>`🎉 تم توثيق حسابك وإضافة +500 ${s}!`, vno:"لم تصل المعاملة بعد، انتظر ثوانٍ واضغط فحص الدفع." },
+      en: { btn:"🌐 EN ▾", m:"🏠 Home", t:"🎁 Earn", r:"👥 Invite", w:"👛 Wallet", rl:"MINED", rdy:"READY", lt:(l,tot)=>`${tierIcon(l)} Lv.${l}/${tot} ⓘ`, ln:(b,m)=>`${b}/${m} to next level`, lmax:"👑 Max level!", lmt:"🏆 Mining Levels (20 Tiers)", lmr:(m,s)=>`Min: ${m}+ ${s}`, lrow:(l)=>`${tierIcon(l)} Level ${l}`, mn:(r,s)=>`🔥 CLAIM ${r} ${s}`, mw:t=>`⏳ Next in ${t}`, mo:(r,s)=>`🎉 Collected ${r} ${s}!`, wc:"💳 Connect", nt:"No tasks available", d:"Daily", o:"Once", tv:"TG Verify", dn:"✅ Completed & claimed", op:"🔗 Open Task", vc:"✔️ Verify & Claim", co:"✔️ Claim", of:"⚠️ Open the task first, then tap Verify & Claim.", to:(r,s)=>`✅ Verified! +${r} ${s} added.`, rh:"🎁 Invite friends & earn rewards", rcl:"Referrals", rbl:"Per Referral", rt:(v,s)=>`Total earned: ${v} ${s}`, ri:(v,s)=>`Friend also gets +${v} ${s}!`, rlt:"🔗 Your Referral Link", rle:"Link unavailable", cb:"📋 Copy", sb:"📤 Share", cp:"✅ Link copied!", cm:"Copy manually above.", sh:s=>`Join me and earn ${s} free!`, wt:"👛 Connect TON Wallet", ws:a=>`Saved: ${a}`, wo:"✅ Wallet connected", vt:"🛡️ Account Verification (Required to Withdraw)", vd:s=>`Send 0.05 TON to verify your account, prevent bots, and get +500 ${s}!`, vdone:"✅ Verified & eligible for withdrawal", vbtn:"💎 Pay 0.05 TON to Verify", vchk:"🔄 Check Payment", vcw:"⚠️ Connect TON Wallet first!", vwait:"⏳ Confirming transaction on TON...", vok:s=>`🎉 Verified! +500 ${s} added!`, vno:"Payment not confirmed yet. Wait a few seconds and tap Check." },
+      ru: { btn:"🌐 RU ▾", m:"🏠 Главная", t:"🎁 Задания", r:"👥 Друзья", w:"👛 Кошелёк", rl:"ДОБЫЧА", rdy:"ГОТОВ", lt:(l,tot)=>`${tierIcon(l)} Ур.${l}/${tot} ⓘ`, ln:(b,m)=>`${b}/${m} до след. ур.`, lmax:"👑 Макс. уровень!", lmt:"🏆 Уровни майнинга (20)", lmr:(m,s)=>`От ${m} ${s}`, lrow:(l)=>`${tierIcon(l)} Уровень ${l}`, mn:(r,s)=>`🔥 ЗАБРАТЬ ${r} ${s}`, mw:t=>`⏳ Через ${t}`, mo:(r,s)=>`🎉 Получено ${r} ${s}!`, wc:"💳 Кошелёк", nt:"Нет доступных заданий", d:"Ежедневно", o:"Разовое", tv:"Проверка TG", dn:"✅ Выполнено", op:"🔗 Открыть", vc:"✔️ Проверить", co:"✔️ Получить", of:"⚠️ Сначала откройте задание.", to:(r,s)=>`✅ Проверено! +${r} ${s}`, rh:"🎁 Приглашайте друзей", rcl:"Рефералы", rbl:"За друга", rt:(v,s)=>`Всего заработано: ${v} ${s}`, ri:(v,s)=>`Друг также получит +${v} ${s}!`, rlt:"🔗 Ваша ссылка", rle:"Ошибка ссылки", cb:"📋 Копировать", sb:"📤 Поделиться", cp:"✅ Скопировано!", cm:"Скопируйте вручную.", sh:s=>`Собирай ${s} бесплатно!`, wt:"👛 Кошелёк TON", ws:a=>`Кошелёк: ${a}`, wo:"✅ Кошелёк подключён", vt:"🛡️ Верификация (нужна для вывода)", vd:s=>`Отправьте 0.05 TON для защиты от ботов и получите +500 ${s}!`, vdone:"✅ Аккаунт подтверждён", vbtn:"💎 Оплатить 0.05 TON", vchk:"🔄 Проверить оплату", vcw:"⚠️ Сначала подключите кошелёк!", vwait:"⏳ Проверка транзакции в сети...", vok:s=>`🎉 Подтверждено! +500 ${s}!`, vno:"Транзакция ещё не найдена. Попробуйте через пару секунд." }
     };
 
     const tr = (k,...a) => typeof i18n[lang][k]==="function" ? i18n[lang][k](...a) : i18n[lang][k];
@@ -233,9 +222,9 @@
       if(st.me) renderMe(st.me); if(st.tasks.length) renderTasks(st.tasks);
     }
     function openLvlModal(){
-      const curL=st.me?.level?.level||1, base=st.me?Math.round(st.me.miningReward/(st.me.level?.multiplier||1)):50;
+      const list=st.me?.levels||[], curL=st.me?.level?.level||1, base=st.me?.baseReward||50;
       document.getElementById("lvlModalTitle").textContent=tr("lmt");
-      document.getElementById("lvlModalBody").innerHTML=lvls.map(x=>`<div class="lvl-item ${x.level===curL?"cur":""}"><div><b>${x.level}. ${lvlNames[lang][x.key]}</b><div style="font-size:11px;color:var(--mut)">${tr("lmr",x.min,st.symbol)}</div></div><div style="text-align:end;color:#fbbf24;font-weight:800">⚡ ${x.mult}x<div style="font-size:11px;color:var(--ok)">+${Math.round(base*x.mult)} ${st.symbol}</div></div></div>`).join("");
+      document.getElementById("lvlModalBody").innerHTML=list.map(x=>`<div class="lvl-item ${x.level===curL?"cur":""}"><div><b>${tr("lrow",x.level)}</b><div style="font-size:11px;color:var(--mut)">${tr("lmr",x.min,st.symbol)}</div></div><div style="text-align:end;color:#fbbf24;font-weight:800">⚡ ${x.mult}x<div style="font-size:11px;color:var(--ok)">+${Math.round(base*x.mult)} ${st.symbol}</div></div></div>`).join("");
       document.getElementById("lvlModal").classList.add("open");
     }
     function closeLvlModal(){ document.getElementById("lvlModal").classList.remove("open"); }
@@ -276,8 +265,8 @@
       const w=d.user.tonWallet;
       document.getElementById("topWalletBtn").textContent=w?`💳 ${w.slice(0,4)}...${w.slice(-4)}`:tr("wc");
       if(d.level){
-        const ln=lvlNames[lang][d.level.key]||d.level.key;
-        document.getElementById("lvlPill").textContent=tr("lt",d.level.level,ln);
+        const tot=d.levels?.length||20;
+        document.getElementById("lvlPill").textContent=tr("lt",d.level.level,tot);
         document.getElementById("lvlMult").textContent=`⚡ BOOST ${d.level.multiplier}x`;
         document.getElementById("multChip").textContent=`⚡ ${d.level.multiplier}x`;
         if(d.level.nextMin){
@@ -337,4 +326,4 @@
     applyLang(); loadMe(); loadTasks();
   </script>
 </body>
-                                </html>
+  </html>
