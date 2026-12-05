@@ -7,37 +7,52 @@
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
   <script src="https://unpkg.com/@tonconnect/ui@latest/dist/tonconnect-ui.min.js"></script>
   <style>
-    :root { --bg:#0b1120; --card:#131c31; --bd:#1e293b; --pri:#0098ea; --ok:#10b981; --err:#ef4444; --txt:#f8fafc; --mut:#94a3b8; }
+    :root { --bg:#050b18; --glow:#0b2447; --card:rgba(13,23,44,.9); --bd:rgba(56,189,248,.18); --pri:#0098ea; --pri2:#38bdf8; --gold:#f59e0b; --ok:#10b981; --err:#ef4444; --txt:#f8fafc; --mut:#94a3b8; }
     * { box-sizing:border-box; font-family:system-ui,-apple-system,sans-serif; }
-    body { margin:0; padding:16px 16px 84px; background:var(--bg); color:var(--txt); }
-    .header { position:relative; background:linear-gradient(135deg,#0f172a,#1e293b); border:1px solid var(--bd); border-radius:16px; padding:16px; margin-bottom:16px; text-align:center; }
-    .lang-wrap { position:absolute; top:12px; inset-inline-end:12px; z-index:50; }
-    .lang-btn { background:#1e293b; color:var(--txt); border:1px solid #334155; border-radius:999px; padding:5px 10px; font-size:12px; font-weight:700; cursor:pointer; }
-    .lang-menu { display:none; position:absolute; top:34px; inset-inline-end:0; min-width:130px; background:#0f172a; border:1px solid #334155; border-radius:12px; box-shadow:0 10px 25px rgba(0,0,0,.5); overflow:hidden; }
+    body { margin:0; padding:12px 14px 96px; background:radial-gradient(circle at 50% 32%,var(--glow) 0%,var(--bg) 70%); background-attachment:fixed; color:var(--txt); min-height:100vh; }
+    .topbar { display:flex; justify-content:space-between; align-items:center; gap:10px; margin-bottom:14px; }
+    .user-box { display:flex; align-items:center; gap:10px; min-width:0; }
+    .avatar { width:44px; height:44px; border-radius:50%; border:2px solid var(--pri2); box-shadow:0 0 14px rgba(56,189,248,.4); background:#0f172a; display:flex; align-items:center; justify-content:center; font-weight:800; font-size:16px; overflow:hidden; flex-shrink:0; }
+    .avatar img { width:100%; height:100%; object-fit:cover; }
+    .uname { font-size:15px; font-weight:800; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .uhandle { font-size:12px; color:var(--mut); direction:ltr; text-align:start; }
+    .top-right { display:flex; flex-direction:column; align-items:flex-end; gap:4px; flex-shrink:0; }
+    .top-pills { display:flex; align-items:center; gap:6px; position:relative; }
+    .w-pill,.lang-btn { background:#0f1d36; color:var(--txt); border:1px solid var(--bd); border-radius:999px; padding:4px 10px; font-size:11px; font-weight:700; cursor:pointer; }
+    .w-pill { color:var(--pri2); direction:ltr; }
+    .lang-menu { display:none; position:absolute; top:30px; inset-inline-end:0; min-width:126px; background:#0b1528; border:1px solid #334155; border-radius:12px; box-shadow:0 10px 25px rgba(0,0,0,.6); overflow:hidden; z-index:90; }
     .lang-menu.open { display:block; }
-    .lang-opt { width:100%; background:none; border:none; color:var(--txt); padding:10px 12px; font-size:13px; font-weight:600; text-align:start; cursor:pointer; display:flex; justify-content:space-between; }
-    .lang-opt.active { background:#1e293b; color:var(--pri); }
-    .token-badge { font-size:13px; color:var(--pri); font-weight:600; }
-    .balance { font-size:30px; font-weight:800; margin:6px 0; }
-    .welcome { font-size:13px; color:var(--mut); }
+    .lang-opt { width:100%; background:none; border:none; color:var(--txt); padding:9px 12px; font-size:13px; font-weight:600; text-align:start; cursor:pointer; display:flex; justify-content:space-between; }
+    .lang-opt.active { background:#1e293b; color:var(--pri2); }
+    .top-bal { font-size:16px; font-weight:900; color:var(--pri2); }
     .section { display:none; } .section.active { display:block; }
-    .card,.task-card { background:var(--card); border:1px solid var(--bd); border-radius:14px; padding:14px; margin-bottom:12px; }
-    .lvl-row { display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; gap:8px; }
-    .lvl-name { font-size:15px; font-weight:800; }
-    .lvl-right { display:flex; align-items:center; gap:6px; }
-    .lvl-mult { background:rgba(251,191,36,.15); color:#fbbf24; padding:3px 10px; border-radius:999px; font-size:12px; font-weight:800; }
-    .lvl-info-btn { background:#1e293b; color:var(--pri); border:1px solid #334155; width:24px; height:24px; border-radius:50%; font-size:13px; font-weight:800; cursor:pointer; display:flex; align-items:center; justify-content:center; padding:0; }
-    .prog-bg { width:100%; height:8px; background:#0f172a; border-radius:999px; overflow:hidden; border:1px solid var(--bd); }
-    .prog-fill { height:100%; background:linear-gradient(90deg,var(--pri),#38bdf8); width:0%; transition:width .4s ease; }
-    .lvl-sub { font-size:12px; color:var(--mut); margin-top:6px; text-align:center; }
-    .mine-box { text-align:center; padding:22px 16px; }
-    .coin { width:98px; height:98px; border-radius:50%; margin:0 auto 14px; background:radial-gradient(circle at 30% 30%,#fde68a,#f59e0b 55%,#b45309); border:4px solid #fcd34d; box-shadow:0 0 26px rgba(245,158,11,.35),inset 0 0 12px rgba(255,255,255,.35); display:flex; align-items:center; justify-content:center; overflow:hidden; }
-    .coin img { width:100%; height:100%; object-fit:cover; }
-    .coin-sym { display:none; font-size:20px; font-weight:900; color:#451a03; letter-spacing:1px; text-shadow:0 1px 0 rgba(255,255,255,.4); }
-    .btn { width:100%; padding:12px 16px; border:none; border-radius:12px; font-size:15px; font-weight:700; cursor:pointer; color:#fff; background:var(--pri); }
-    .btn:disabled { opacity:.55; cursor:not-allowed; }
-    .btn-outline { background:transparent; border:1px solid var(--pri); color:var(--pri); }
-    .btn-success { background:var(--ok); }
+    .card,.task-card { background:var(--card); border:1px solid var(--bd); border-radius:18px; padding:14px; margin-bottom:12px; backdrop-filter:blur(8px); }
+    .mine-card { padding:16px; border-radius:22px; box-shadow:0 12px 35px rgba(0,0,0,.4),inset 0 0 24px rgba(0,152,234,.08); }
+    .mine-top { display:flex; justify-content:space-between; align-items:center; gap:8px; margin-bottom:14px; }
+    .tag-pill { background:rgba(0,152,234,.14); border:1px solid rgba(56,189,248,.28); color:var(--pri2); padding:5px 11px; border-radius:999px; font-size:12px; font-weight:800; display:inline-flex; align-items:center; gap:5px; cursor:pointer; }
+    .tag-gold { background:rgba(245,158,11,.14); border-color:rgba(251,191,36,.35); color:#fbbf24; }
+    .ring-wrap { width:206px; height:206px; margin:4px auto 16px; border-radius:50%; padding:10px; background:conic-gradient(var(--gold) 0%,var(--pri2) 100%); box-shadow:0 0 36px rgba(0,152,234,.28); display:flex; align-items:center; justify-content:center; transition:background .5s ease; }
+    .ring-inner { width:100%; height:100%; border-radius:50%; background:radial-gradient(circle,#0f2342 0%,#060d1c 80%); display:flex; flex-direction:column; align-items:center; justify-content:center; text-align:center; padding:12px; }
+    .ring-lbl { font-size:11px; letter-spacing:1.4px; color:var(--mut); font-weight:700; text-transform:uppercase; }
+    .ring-val { font-size:38px; font-weight:900; color:var(--pri2); line-height:1.15; margin:4px 0; }
+    .ring-sym { font-size:13px; font-weight:800; color:var(--txt); letter-spacing:1px; }
+    .ring-sub { font-size:11px; color:var(--mut); margin-top:4px; }
+    .status-row { display:flex; justify-content:center; gap:10px; margin-bottom:14px; flex-wrap:wrap; }
+    .st-pill { background:#0b1528; border:1px solid var(--bd); border-radius:999px; padding:7px 14px; font-size:12px; font-weight:700; display:inline-flex; align-items:center; gap:6px; }
+    .dot { width:8px; height:8px; border-radius:50%; background:var(--ok); box-shadow:0 0 8px var(--ok); }
+    .dot.wait { background:var(--gold); box-shadow:0 0 8px var(--gold); }
+    .btn { width:100%; padding:13px 16px; border:none; border-radius:14px; font-size:15px; font-weight:800; cursor:pointer; color:#fff; background:linear-gradient(90deg,var(--pri),var(--pri2)); box-shadow:0 6px 20px rgba(0,152,234,.35); }
+    .btn:disabled { opacity:.55; cursor:not-allowed; box-shadow:none; }
+    .btn-outline { background:transparent; border:1px solid var(--pri2); color:var(--pri2); box-shadow:none; }
+    .btn-success { background:var(--ok); box-shadow:none; }
+    .token-bar { display:flex; justify-content:space-between; align-items:center; gap:10px; }
+    .token-left { display:flex; align-items:center; gap:10px; }
+    .coin-mini { width:42px; height:42px; border-radius:50%; background:radial-gradient(circle at 30% 30%,#fde68a,#f59e0b 60%,#b45309); border:2px solid #fcd34d; display:flex; align-items:center; justify-content:center; overflow:hidden; flex-shrink:0; }
+    .coin-mini img { width:100%; height:100%; object-fit:cover; }
+    .coin-mini-sym { display:none; font-size:11px; font-weight:900; color:#451a03; }
+    .ref-btn { width:38px; height:38px; border-radius:50%; border:1px solid var(--bd); background:#0b1528; color:var(--txt); font-size:16px; cursor:pointer; }
+    .prog-bg { width:100%; height:6px; background:#091122; border-radius:999px; overflow:hidden; margin-top:10px; }
+    .prog-fill { height:100%; background:linear-gradient(90deg,var(--pri),var(--pri2)); width:0%; transition:width .4s ease; }
     .task-top { display:flex; justify-content:space-between; align-items:flex-start; gap:8px; margin-bottom:10px; }
     .task-title { font-size:15px; font-weight:700; margin-bottom:4px; }
     .task-meta { display:flex; flex-wrap:wrap; gap:6px; font-size:12px; }
@@ -48,59 +63,85 @@
     .task-actions .btn { padding:10px 12px; font-size:13px; }
     .done-badge { text-align:center; padding:10px; border-radius:10px; font-size:13px; font-weight:700; background:rgba(16,185,129,.15); color:var(--ok); }
     .stats-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:12px; }
-    .stat-box { background:#0f172a; border:1px solid var(--bd); border-radius:12px; padding:12px; text-align:center; }
+    .stat-box { background:#091122; border:1px solid var(--bd); border-radius:12px; padding:12px; text-align:center; }
     .stat-val { font-size:20px; font-weight:800; color:#fbbf24; }
     .stat-lbl { font-size:12px; color:var(--mut); margin-top:4px; }
-    .ref-box { background:#0f172a; border:1px solid var(--bd); border-radius:10px; padding:10px; font-size:12px; color:var(--pri); word-break:break-all; direction:ltr; text-align:left; margin:10px 0; }
-    .modal-bg { display:none; position:fixed; inset:0; background:rgba(0,0,0,.7); z-index:900; align-items:center; justify-content:center; padding:16px; }
+    .ref-box { background:#091122; border:1px solid var(--bd); border-radius:10px; padding:10px; font-size:12px; color:var(--pri2); word-break:break-all; direction:ltr; text-align:left; margin:10px 0; }
+    .modal-bg { display:none; position:fixed; inset:0; background:rgba(0,0,0,.75); z-index:900; align-items:center; justify-content:center; padding:16px; }
     .modal-bg.open { display:flex; }
-    .modal { background:var(--card); border:1px solid #334155; border-radius:16px; width:100%; max-width:380px; padding:16px; }
+    .modal { background:#0d172c; border:1px solid #334155; border-radius:18px; width:100%; max-width:380px; padding:16px; }
     .modal-hd { display:flex; justify-content:space-between; align-items:center; margin-bottom:12px; font-weight:800; font-size:16px; }
     .modal-x { background:#1e293b; border:none; color:var(--txt); width:28px; height:28px; border-radius:50%; cursor:pointer; font-weight:700; }
-    .lvl-item { display:flex; justify-content:space-between; align-items:center; background:#0f172a; border:1px solid var(--bd); border-radius:10px; padding:10px 12px; margin-bottom:8px; font-size:13px; }
-    .lvl-item.cur { border-color:var(--pri); background:rgba(0,152,234,.12); }
+    .lvl-item { display:flex; justify-content:space-between; align-items:center; background:#091122; border:1px solid var(--bd); border-radius:10px; padding:10px 12px; margin-bottom:8px; font-size:13px; }
+    .lvl-item.cur { border-color:var(--pri2); background:rgba(0,152,234,.14); }
     .toast { position:fixed; top:14px; left:16px; right:16px; padding:12px 14px; border-radius:12px; font-size:13px; font-weight:600; z-index:999; display:none; text-align:center; }
     .toast.error { background:var(--err); color:#fff; display:block; } .toast.ok { background:var(--ok); color:#fff; display:block; }
-    .nav { position:fixed; bottom:0; left:0; right:0; background:#0f172a; border-top:1px solid var(--bd); display:flex; justify-content:space-around; padding:8px 4px; }
-    .nav button { background:none; border:none; color:var(--mut); font-size:12px; font-weight:600; padding:6px 8px; cursor:pointer; }
-    .nav button.active { color:var(--pri); }
+    .nav { position:fixed; bottom:10px; left:12px; right:12px; background:rgba(11,21,40,.95); border:1px solid var(--bd); border-radius:26px; display:flex; justify-content:space-around; padding:6px; backdrop-filter:blur(12px); box-shadow:0 8px 25px rgba(0,0,0,.5); z-index:100; }
+    .nav button { background:none; border:none; color:var(--mut); font-size:11px; font-weight:700; padding:8px 10px; border-radius:20px; cursor:pointer; flex:1; }
+    .nav button.active { color:var(--pri2); background:rgba(0,152,234,.16); border:1px solid rgba(56,189,248,.3); }
   </style>
 </head>
 <body>
   <div id="toast" class="toast"></div>
-  <div class="header">
-    <div class="lang-wrap">
-      <button id="langBtn" class="lang-btn" onclick="toggleMenu(event)">🌐 AR ▾</button>
-      <div id="langMenu" class="lang-menu">
-        <button class="lang-opt" data-lang="ar" onclick="setLang('ar')"><span>العربية</span><span class="chk"></span></button>
-        <button class="lang-opt" data-lang="en" onclick="setLang('en')"><span>English</span><span class="chk"></span></button>
-        <button class="lang-opt" data-lang="ru" onclick="setLang('ru')"><span>Русский</span><span class="chk"></span></button>
+
+  <div class="topbar">
+    <div class="user-box">
+      <div id="avatarBox" class="avatar">U</div>
+      <div style="min-width:0;">
+        <div id="welcomeText" class="uname">...</div>
+        <div id="uHandle" class="uhandle">@user</div>
       </div>
     </div>
-    <div id="tokenLabel" class="token-badge">TempCoin (TEMP)</div>
-    <div id="balanceText" class="balance">0 TEMP</div>
-    <div id="welcomeText" class="welcome">...</div>
+    <div class="top-right">
+      <div class="top-pills">
+        <button id="topWalletBtn" class="w-pill" onclick="switchTab('wallet',document.getElementById('nav-wallet'))">💳 Connect</button>
+        <button id="langBtn" class="lang-btn" onclick="toggleMenu(event)">🌐 AR ▾</button>
+        <div id="langMenu" class="lang-menu">
+          <button class="lang-opt" data-lang="ar" onclick="setLang('ar')"><span>العربية</span><span class="chk"></span></button>
+          <button class="lang-opt" data-lang="en" onclick="setLang('en')"><span>English</span><span class="chk"></span></button>
+          <button class="lang-opt" data-lang="ru" onclick="setLang('ru')"><span>Русский</span><span class="chk"></span></button>
+        </div>
+      </div>
+      <div id="balanceText" class="top-bal">0 TEMP</div>
+    </div>
   </div>
 
   <div id="tab-mine" class="section active">
-    <div class="card">
-      <div class="lvl-row">
-        <div id="lvlName" class="lvl-name">🥉 المستوى 1</div>
-        <div class="lvl-right">
-          <div id="lvlMult" class="lvl-mult">⚡ 1x</div>
-          <button class="lvl-info-btn" onclick="openLvlModal()">i</button>
+    <div class="card mine-card">
+      <div class="mine-top">
+        <button id="lvlPill" class="tag-pill" onclick="openLvlModal()">🥉 Lv.1 ⓘ</button>
+        <div id="lvlMult" class="tag-pill tag-gold">⚡ BOOST 1x</div>
+      </div>
+      <div id="ringWrap" class="ring-wrap">
+        <div class="ring-inner">
+          <div id="ringLbl" class="ring-lbl">MINED</div>
+          <div id="ringVal" class="ring-val">50</div>
+          <div id="ringSym" class="ring-sym">TEMP</div>
+          <div id="lvlSub" class="ring-sub">...</div>
         </div>
       </div>
-      <div class="prog-bg"><div id="lvlProg" class="prog-fill"></div></div>
-      <div id="lvlSub" class="lvl-sub">...</div>
-    </div>
-    <div class="card mine-box">
-      <div class="coin">
-        <img id="coinImg" src="/logo.png" alt="coin" onerror="this.style.display='none';document.getElementById('coinSym').style.display='block';" />
-        <div id="coinSym" class="coin-sym">TEMP</div>
+      <div class="status-row">
+        <div id="multChip" class="st-pill">⚡ 1x</div>
+        <div class="st-pill"><span id="stDot" class="dot"></span><span id="stText">READY</span></div>
       </div>
-      <div id="mineInfo" style="color:var(--mut);font-size:14px;margin-bottom:16px;"></div>
       <button id="mineBtn" class="btn" onclick="doMine()"></button>
+    </div>
+
+    <div class="card">
+      <div class="token-bar">
+        <div class="token-left">
+          <div class="coin-mini">
+            <img src="/logo.png" alt="logo" onerror="this.style.display='none';document.getElementById('coinMiniSym').style.display='block';" />
+            <span id="coinMiniSym" class="coin-mini-sym">TEMP</span>
+          </div>
+          <div>
+            <div id="tokenNameTxt" style="font-weight:800;font-size:15px;">TempCoin</div>
+            <div id="tokenSymTxt" style="font-size:12px;color:var(--mut);direction:ltr;text-align:start;">$TEMP</div>
+          </div>
+        </div>
+        <button class="ref-btn" onclick="loadMe()">🔄</button>
+      </div>
+      <div class="prog-bg"><div id="lvlProg" class="prog-fill"></div></div>
     </div>
   </div>
 
@@ -156,9 +197,10 @@
   <script>
     const tg = window.Telegram?.WebApp; if (tg) { tg.ready(); tg.expand(); }
     const initData = tg?.initData || "";
+    const tgUser = tg?.initDataUnsafe?.user || {};
     const sl = localStorage.getItem("app_lang");
     let lang = ["ar","en","ru"].includes(sl) ? sl : "ar";
-    let st = { symbol:"TEMP", sec:0, canMine:false, refLink:"", me:null, tasks:[] }, timer = null;
+    let st = { symbol:"TEMP", sec:0, cool:86400, canMine:false, refLink:"", me:null, tasks:[] }, timer = null;
 
     const lvls = [
       { level:1, key:"bronze", min:0, mult:1 },
@@ -174,9 +216,9 @@
     };
 
     const i18n = {
-      ar: { btn:"🌐 AR ▾", m:"⛏️ التعدين", t:"✅ المهام", r:"👥 الإحالات", w:"👛 المحفظة", hi:n=>`أهلاً بك يا ${n}`, lt:(l,n)=>`المستوى ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} للمستوى التالي`, lmax:"👑 وصلت إلى أعلى مستوى!", lmt:"🏆 تفاصيل مستويات التعدين", lmr:(m,s)=>`الرصيد: ${m}+ ${s}`, mr:(r,s)=>`مكافأة الدورة: ${r} ${s}`, mn:"⛏️ اجمع المكافأة الآن", mw:t=>`⏳ متاح بعد ${t}`, mo:(r,s)=>`🎉 تم جمع ${r} ${s}!`, nt:"لا توجد مهام متاحة حالياً", d:"يومي", o:"مرة واحدة", tv:"تحقق تيليجرام", dn:"✅ تم إنجاز المهمة واستلام المكافأة", op:"🔗 افتح المهمة", vc:"✔️ تحقق واستلام", co:"✔️ استلام المكافأة", of:"⚠️ افتح المهمة أولاً ثم اضغط تحقق واستلام.", to:(r,s)=>`✅ تم التحقق وإضافة ${r} ${s}!`, rh:"🎁 ادعُ أصدقاءك واكسب المكافآت", rcl:"عدد الإحالات", rbl:"مكافأة كل إحالة", rt:(v,s)=>`إجمالي أرباح الإحالات: ${v} ${s}`, ri:(v,s)=>`كما يحصل صديقك على +${v} ${s} عند التسجيل!`, rlt:"🔗 رابط الإحالة الخاص بك", rle:"تعذّر جلب الرابط", cb:"📋 نسخ الرابط", sb:"📤 مشاركة", cp:"✅ تم نسخ الرابط!", cm:"انسخ الرابط يدوياً.", sh:s=>`انضم معي واجمع ${s} مجاناً!`, wt:"👛 ربط محفظة TON", ws:a=>`المحفظة المحفوظة: ${a}`, wo:"✅ تم ربط وحفظ المحفظة", vt:"🛡️ توثيق الحساب (مطلوب للسحب)", vd:s=>`أرسل 0.05 TON لتوثيق حسابك ومنع البوتات، واحصل فوراً على +500 ${s}!`, vdone:"✅ حسابك موثق ومؤهل للسحب عند الإطلاق", vbtn:"💎 ادفع 0.05 TON للتوثيق", vchk:"🔄 فحص الدفع", vcw:"⚠️ اربط محفظة TON أولاً!", vwait:"⏳ جاري تأكيد المعاملة على الشبكة...", vok:s=>`🎉 تم توثيق حسابك وإضافة +500 ${s}!`, vno:"لم تصل المعاملة بعد، انتظر ثوانٍ واضغط فحص الدفع." },
-      en: { btn:"🌐 EN ▾", m:"⛏️ Mining", t:"✅ Tasks", r:"👥 Referrals", w:"👛 Wallet", hi:n=>`Welcome, ${n}`, lt:(l,n)=>`Level ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} to next level`, lmax:"👑 Max level reached!", lmt:"🏆 Mining Levels", lmr:(m,s)=>`Min: ${m}+ ${s}`, mr:(r,s)=>`Cycle reward: ${r} ${s}`, mn:"⛏️ Claim Reward", mw:t=>`⏳ Next in ${t}`, mo:(r,s)=>`🎉 Collected ${r} ${s}!`, nt:"No tasks available", d:"Daily", o:"Once", tv:"TG Verify", dn:"✅ Completed & claimed", op:"🔗 Open Task", vc:"✔️ Verify & Claim", co:"✔️ Claim", of:"⚠️ Open the task first, then tap Verify & Claim.", to:(r,s)=>`✅ Verified! +${r} ${s} added.`, rh:"🎁 Invite friends & earn rewards", rcl:"Referrals", rbl:"Per Referral", rt:(v,s)=>`Total earned: ${v} ${s}`, ri:(v,s)=>`Friend also gets +${v} ${s}!`, rlt:"🔗 Your Referral Link", rle:"Link unavailable", cb:"📋 Copy", sb:"📤 Share", cp:"✅ Link copied!", cm:"Copy manually above.", sh:s=>`Join me and earn ${s} free!`, wt:"👛 Connect TON Wallet", ws:a=>`Saved: ${a}`, wo:"✅ Wallet connected", vt:"🛡️ Account Verification (Required to Withdraw)", vd:s=>`Send 0.05 TON to verify your account, prevent bots, and get +500 ${s}!`, vdone:"✅ Verified & eligible for withdrawal", vbtn:"💎 Pay 0.05 TON to Verify", vchk:"🔄 Check Payment", vcw:"⚠️ Connect TON Wallet first!", vwait:"⏳ Confirming transaction on TON...", vok:s=>`🎉 Verified! +500 ${s} added!`, vno:"Payment not confirmed yet. Wait a few seconds and tap Check." },
-      ru: { btn:"🌐 RU ▾", m:"⛏️ Майнинг", t:"✅ Задания", r:"👥 Друзья", w:"👛 Кошелёк", hi:n=>`Привет, ${n}`, lt:(l,n)=>`Уровень ${l} • ${n}`, ln:(b,m,s)=>`${b} / ${m} ${s} до след. уровня`, lmax:"👑 Максимальный уровень!", lmt:"🏆 Уровни майнинга", lmr:(m,s)=>`От ${m} ${s}`, mr:(r,s)=>`Награда: ${r} ${s}`, mn:"⛏️ Собрать награду", mw:t=>`⏳ Через ${t}`, mo:(r,s)=>`🎉 Получено ${r} ${s}!`, nt:"Нет доступных заданий", d:"Ежедневно", o:"Разовое", tv:"Проверка TG", dn:"✅ Выполнено", op:"🔗 Открыть", vc:"✔️ Проверить", co:"✔️ Получить", of:"⚠️ Сначала откройте задание.", to:(r,s)=>`✅ Проверено! +${r} ${s}`, rh:"🎁 Приглашайте друзей", rcl:"Рефералы", rbl:"За друга", rt:(v,s)=>`Всего заработано: ${v} ${s}`, ri:(v,s)=>`Друг также получит +${v} ${s}!`, rlt:"🔗 Ваша ссылка", rle:"Ошибка ссылки", cb:"📋 Копировать", sb:"📤 Поделиться", cp:"✅ Скопировано!", cm:"Скопируйте вручную.", sh:s=>`Собирай ${s} бесплатно!`, wt:"👛 Кошелёк TON", ws:a=>`Кошелёк: ${a}`, wo:"✅ Кошелёк подключён", vt:"🛡️ Верификация (нужна для вывода)", vd:s=>`Отправьте 0.05 TON для защиты от ботов и получите +500 ${s}!`, vdone:"✅ Аккаунт подтверждён", vbtn:"💎 Оплатить 0.05 TON", vchk:"🔄 Проверить оплату", vcw:"⚠️ Сначала подключите кошелёк!", vwait:"⏳ Проверка транзакции в сети...", vok:s=>`🎉 Подтверждено! +500 ${s}!`, vno:"Транзакция ещё не найдена. Попробуйте через пару секунд." }
+      ar: { btn:"🌐 AR ▾", m:"🏠 الرئيسية", t:"🎁 المهام", r:"👥 الإحالات", w:"👛 المحفظة", rl:"المكافأة", rdy:"جاهز", lt:(l,n)=>`${n} • م${l} ⓘ`, ln:(b,m)=>`${b}/${m} للمستوى التالي`, lmax:"👑 أعلى مستوى!", lmt:"🏆 تفاصيل مستويات التعدين", lmr:(m,s)=>`الرصيد: ${m}+ ${s}`, mn:(r,s)=>`🔥 اجمع ${r} ${s}`, mw:t=>`⏳ متاح بعد ${t}`, mo:(r,s)=>`🎉 تم جمع ${r} ${s}!`, wc:"💳 ربط المحفظة", nt:"لا توجد مهام متاحة حالياً", d:"يومي", o:"مرة واحدة", tv:"تحقق تيليجرام", dn:"✅ تم إنجاز المهمة واستلام المكافأة", op:"🔗 افتح المهمة", vc:"✔️ تحقق واستلام", co:"✔️ استلام المكافأة", of:"⚠️ افتح المهمة أولاً ثم اضغط تحقق واستلام.", to:(r,s)=>`✅ تم التحقق وإضافة ${r} ${s}!`, rh:"🎁 ادعُ أصدقاءك واكسب المكافآت", rcl:"عدد الإحالات", rbl:"مكافأة كل إحالة", rt:(v,s)=>`إجمالي أرباح الإحالات: ${v} ${s}`, ri:(v,s)=>`كما يحصل صديقك على +${v} ${s} عند التسجيل!`, rlt:"🔗 رابط الإحالة الخاص بك", rle:"تعذّر جلب الرابط", cb:"📋 نسخ الرابط", sb:"📤 مشاركة", cp:"✅ تم نسخ الرابط!", cm:"انسخ الرابط يدوياً.", sh:s=>`انضم معي واجمع ${s} مجاناً!`, wt:"👛 ربط محفظة TON", ws:a=>`المحفظة المحفوظة: ${a}`, wo:"✅ تم ربط وحفظ المحفظة", vt:"🛡️ توثيق الحساب (مطلوب للسحب)", vd:s=>`أرسل 0.05 TON لتوثيق حسابك ومنع البوتات، واحصل فوراً على +500 ${s}!`, vdone:"✅ حسابك موثق ومؤهل للسحب عند الإطلاق", vbtn:"💎 ادفع 0.05 TON للتوثيق", vchk:"🔄 فحص الدفع", vcw:"⚠️ اربط محفظة TON أولاً!", vwait:"⏳ جاري تأكيد المعاملة على الشبكة...", vok:s=>`🎉 تم توثيق حسابك وإضافة +500 ${s}!`, vno:"لم تصل المعاملة بعد، انتظر ثوانٍ واضغط فحص الدفع." },
+      en: { btn:"🌐 EN ▾", m:"🏠 Home", t:"🎁 Earn", r:"👥 Invite", w:"👛 Wallet", rl:"MINED", rdy:"READY", lt:(l,n)=>`${n} • Lv.${l} ⓘ`, ln:(b,m)=>`${b}/${m} to next level`, lmax:"👑 Max level!", lmt:"🏆 Mining Levels", lmr:(m,s)=>`Min: ${m}+ ${s}`, mn:(r,s)=>`🔥 CLAIM ${r} ${s}`, mw:t=>`⏳ Next in ${t}`, mo:(r,s)=>`🎉 Collected ${r} ${s}!`, wc:"💳 Connect", nt:"No tasks available", d:"Daily", o:"Once", tv:"TG Verify", dn:"✅ Completed & claimed", op:"🔗 Open Task", vc:"✔️ Verify & Claim", co:"✔️ Claim", of:"⚠️ Open the task first, then tap Verify & Claim.", to:(r,s)=>`✅ Verified! +${r} ${s} added.`, rh:"🎁 Invite friends & earn rewards", rcl:"Referrals", rbl:"Per Referral", rt:(v,s)=>`Total earned: ${v} ${s}`, ri:(v,s)=>`Friend also gets +${v} ${s}!`, rlt:"🔗 Your Referral Link", rle:"Link unavailable", cb:"📋 Copy", sb:"📤 Share", cp:"✅ Link copied!", cm:"Copy manually above.", sh:s=>`Join me and earn ${s} free!`, wt:"👛 Connect TON Wallet", ws:a=>`Saved: ${a}`, wo:"✅ Wallet connected", vt:"🛡️ Account Verification (Required to Withdraw)", vd:s=>`Send 0.05 TON to verify your account, prevent bots, and get +500 ${s}!`, vdone:"✅ Verified & eligible for withdrawal", vbtn:"💎 Pay 0.05 TON to Verify", vchk:"🔄 Check Payment", vcw:"⚠️ Connect TON Wallet first!", vwait:"⏳ Confirming transaction on TON...", vok:s=>`🎉 Verified! +500 ${s} added!`, vno:"Payment not confirmed yet. Wait a few seconds and tap Check." },
+      ru: { btn:"🌐 RU ▾", m:"🏠 Главная", t:"🎁 Задания", r:"👥 Друзья", w:"👛 Кошелёк", rl:"ДОБЫЧА", rdy:"ГОТОВ", lt:(l,n)=>`${n} • Ур.${l} ⓘ`, ln:(b,m)=>`${b}/${m} до след. ур.`, lmax:"👑 Макс. уровень!", lmt:"🏆 Уровни майнинга", lmr:(m,s)=>`От ${m} ${s}`, mn:(r,s)=>`🔥 ЗАБРАТЬ ${r} ${s}`, mw:t=>`⏳ Через ${t}`, mo:(r,s)=>`🎉 Получено ${r} ${s}!`, wc:"💳 Кошелёк", nt:"Нет доступных заданий", d:"Ежедневно", o:"Разовое", tv:"Проверка TG", dn:"✅ Выполнено", op:"🔗 Открыть", vc:"✔️ Проверить", co:"✔️ Получить", of:"⚠️ Сначала откройте задание.", to:(r,s)=>`✅ Проверено! +${r} ${s}`, rh:"🎁 Приглашайте друзей", rcl:"Рефералы", rbl:"За друга", rt:(v,s)=>`Всего заработано: ${v} ${s}`, ri:(v,s)=>`Друг также получит +${v} ${s}!`, rlt:"🔗 Ваша ссылка", rle:"Ошибка ссылки", cb:"📋 Копировать", sb:"📤 Поделиться", cp:"✅ Скопировано!", cm:"Скопируйте вручную.", sh:s=>`Собирай ${s} бесплатно!`, wt:"👛 Кошелёк TON", ws:a=>`Кошелёк: ${a}`, wo:"✅ Кошелёк подключён", vt:"🛡️ Верификация (нужна для вывода)", vd:s=>`Отправьте 0.05 TON для защиты от ботов и получите +500 ${s}!`, vdone:"✅ Аккаунт подтверждён", vbtn:"💎 Оплатить 0.05 TON", vchk:"🔄 Проверить оплату", vcw:"⚠️ Сначала подключите кошелёк!", vwait:"⏳ Проверка транзакции в сети...", vok:s=>`🎉 Подтверждено! +500 ${s}!`, vno:"Транзакция ещё не найдена. Попробуйте через пару секунд." }
     };
 
     const tr = (k,...a) => typeof i18n[lang][k]==="function" ? i18n[lang][k](...a) : i18n[lang][k];
@@ -187,7 +229,7 @@
       document.documentElement.lang=lang; document.documentElement.dir=lang==="ar"?"rtl":"ltr";
       document.getElementById("langBtn").textContent=tr("btn");
       document.querySelectorAll(".lang-opt").forEach(o=>{ const c=o.dataset.lang===lang; o.classList.toggle("active",c); o.querySelector(".chk").textContent=c?"✓":""; });
-      [["nav-mine","m"],["nav-tasks","t"],["nav-ref","r"],["nav-wallet","w"],["refHeaderTitle","rh"],["refCountLbl","rcl"],["refBonusLbl","rbl"],["refLinkTitle","rlt"],["copyRefBtn","cb"],["shareRefBtn","sb"],["walletTitle","wt"],["verTitle","vt"]].forEach(([id,k])=>document.getElementById(id).textContent=tr(k));
+      [["nav-mine","m"],["nav-tasks","t"],["nav-ref","r"],["nav-wallet","w"],["ringLbl","rl"],["refHeaderTitle","rh"],["refCountLbl","rcl"],["refBonusLbl","rbl"],["refLinkTitle","rlt"],["copyRefBtn","cb"],["shareRefBtn","sb"],["walletTitle","wt"],["verTitle","vt"]].forEach(([id,k])=>document.getElementById(id).textContent=tr(k));
       if(st.me) renderMe(st.me); if(st.tasks.length) renderTasks(st.tasks);
     }
     function openLvlModal(){
@@ -201,26 +243,47 @@
     async function api(u,o={}){ const r=await fetch(u,{...o,headers:{"Content-Type":"application/json","x-telegram-init-data":initData,...(o.headers||{})}}); const d=await r.json().catch(()=>({})); if(!r.ok) throw new Error(d.error||"Error"); return d; }
     function switchTab(n,b){ document.querySelectorAll(".section").forEach(s=>s.classList.remove("active")); document.querySelectorAll(".nav button").forEach(x=>x.classList.remove("active")); document.getElementById("tab-"+n).classList.add("active"); b.classList.add("active"); if(n==="tasks") loadTasks(); }
     const fmt = s => [s/3600,(s%3600)/60,s%60].map(v=>String(Math.floor(v)).padStart(2,"0")).join(":");
-    function updMine(){ const b=document.getElementById("mineBtn"); if(st.canMine||st.sec<=0){b.disabled=false;b.textContent=tr("mn");}else{b.disabled=true;b.textContent=tr("mw",fmt(st.sec));} }
+    function updMine(){
+      const b=document.getElementById("mineBtn"), dot=document.getElementById("stDot"), stt=document.getElementById("stText"), rw=document.getElementById("ringWrap");
+      const rwd=st.me?.miningReward||50;
+      if(st.canMine||st.sec<=0){
+        b.disabled=false; b.textContent=tr("mn",rwd,st.symbol);
+        dot.className="dot"; stt.textContent=tr("rdy");
+        rw.style.background="conic-gradient(var(--gold) 0%, var(--pri2) 100%)";
+      }else{
+        b.disabled=true; b.textContent=tr("mw",fmt(st.sec));
+        dot.className="dot wait"; stt.textContent=fmt(st.sec);
+        const p=Math.min(100,Math.max(2,Math.round(((st.cool-st.sec)/st.cool)*100)));
+        rw.style.background=`conic-gradient(var(--gold) ${p}%, rgba(255,255,255,.08) ${p}%)`;
+      }
+    }
     function renderVerify(v){
       document.getElementById("verDesc").textContent=tr("vd",st.symbol);
       document.getElementById("verArea").innerHTML=v?`<div class="done-badge">${tr("vdone")}</div>`:`<div class="task-actions"><button class="btn" onclick="payVerify()">${tr("vbtn")}</button><button class="btn btn-outline" onclick="checkVerify(true)">${tr("vchk")}</button></div>`;
     }
     function renderMe(d){
-      st.me=d; st.symbol=d.tokenSymbol; st.canMine=d.user.canMine; st.sec=d.user.secondsUntilNextMine;
-      document.getElementById("tokenLabel").textContent=`${d.tokenName} (${d.tokenSymbol})`;
+      st.me=d; st.symbol=d.tokenSymbol; st.canMine=d.user.canMine; st.sec=d.user.secondsUntilNextMine; st.cool=d.miningCooldownSeconds||86400;
+      const av=document.getElementById("avatarBox");
+      av.innerHTML=tgUser.photo_url?`<img src="${tgUser.photo_url}" alt="u">`:(d.user.firstName?.[0]||"U");
+      document.getElementById("welcomeText").textContent=d.user.firstName+(d.user.isVerified?" ✅":"");
+      document.getElementById("uHandle").textContent=tgUser.username?"@"+tgUser.username:`ID: ${d.user.id}`;
       document.getElementById("balanceText").textContent=`${d.user.balance} ${d.tokenSymbol}`;
-      document.getElementById("coinSym").textContent=d.tokenSymbol;
-      document.getElementById("welcomeText").textContent=tr("hi",d.user.firstName);
-      document.getElementById("mineInfo").textContent=tr("mr",d.miningReward,d.tokenSymbol);
+      document.getElementById("ringVal").textContent=d.miningReward;
+      document.getElementById("ringSym").textContent=d.tokenSymbol;
+      document.getElementById("tokenNameTxt").textContent=d.tokenName;
+      document.getElementById("tokenSymTxt").textContent="$"+d.tokenSymbol;
+      document.getElementById("coinMiniSym").textContent=d.tokenSymbol;
+      const w=d.user.tonWallet;
+      document.getElementById("topWalletBtn").textContent=w?`💳 ${w.slice(0,4)}...${w.slice(-4)}`:tr("wc");
       if(d.level){
         const ln=lvlNames[lang][d.level.key]||d.level.key;
-        document.getElementById("lvlName").textContent=tr("lt",d.level.level,ln);
-        document.getElementById("lvlMult").textContent=`⚡ ${d.level.multiplier}x`;
+        document.getElementById("lvlPill").textContent=tr("lt",d.level.level,ln);
+        document.getElementById("lvlMult").textContent=`⚡ BOOST ${d.level.multiplier}x`;
+        document.getElementById("multChip").textContent=`⚡ ${d.level.multiplier}x`;
         if(d.level.nextMin){
           const pct=Math.min(100,Math.max(0,((d.user.balance-d.level.currentMin)/(d.level.nextMin-d.level.currentMin))*100));
           document.getElementById("lvlProg").style.width=pct+"%";
-          document.getElementById("lvlSub").textContent=tr("ln",d.user.balance,d.level.nextMin,d.tokenSymbol);
+          document.getElementById("lvlSub").textContent=tr("ln",d.user.balance,d.level.nextMin);
         }else{ document.getElementById("lvlProg").style.width="100%"; document.getElementById("lvlSub").textContent=tr("lmax"); }
       }
       const ib=d.referralBonusInviter||0, ie=d.referralBonusInvitee||0, rf=d.user.referrals||0;
@@ -230,7 +293,7 @@
       document.getElementById("refInviteeNote").textContent=ie>0?tr("ri",ie,d.tokenSymbol):"";
       st.refLink=d.botUsername?`https://t.me/${d.botUsername}?start=ref_${d.user.id}`:"";
       document.getElementById("refLinkBox").textContent=st.refLink||tr("rle");
-      if(d.user.tonWallet) document.getElementById("walletAddr").textContent=tr("ws",d.user.tonWallet);
+      if(w) document.getElementById("walletAddr").textContent=tr("ws",w);
       renderVerify(Boolean(d.user.isVerified));
       updMine();
     }
@@ -252,7 +315,7 @@
     }
     async function loadTasks(){ try{ renderTasks((await api("/api/tasks")).tasks); }catch(e){ document.getElementById("tasksList").innerHTML=`<div class="card" style="color:var(--err);">${esc(e.message)}</div>`; } }
     const tc=new TON_CONNECT_UI.TonConnectUI({manifestUrl:location.origin+"/tonconnect-manifest.json",buttonRootId:"ton-connect"});
-    tc.onStatusChange(async w=>{ if(w?.account?.address){ try{ await api("/api/wallet",{method:"POST",body:JSON.stringify({address:w.account.address})}); document.getElementById("walletAddr").textContent=tr("ws",w.account.address); toast(tr("wo")); }catch(e){toast(e.message,"error");} } });
+    tc.onStatusChange(async w=>{ if(w?.account?.address){ try{ await api("/api/wallet",{method:"POST",body:JSON.stringify({address:w.account.address})}); document.getElementById("walletAddr").textContent=tr("ws",w.account.address); document.getElementById("topWalletBtn").textContent=`💳 ${w.account.address.slice(0,4)}...${w.account.address.slice(-4)}`; toast(tr("wo")); }catch(e){toast(e.message,"error");} } });
     async function checkVerify(manual=false){
       try{
         const r=await api("/api/verify/check",{method:"POST"});
@@ -274,4 +337,4 @@
     applyLang(); loadMe(); loadTasks();
   </script>
 </body>
-        </html>
+                                </html>
