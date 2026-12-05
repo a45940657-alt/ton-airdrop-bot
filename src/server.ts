@@ -16,12 +16,28 @@ declare global {
 const VERIFY_AMOUNT_NANO = "50000000"; // 0.05 TON
 const VERIFY_BONUS = 500;
 
+// يمكنك تعديل قيم المستويات الـ 20 لاحقاً من هنا مباشرة
 const LEVELS = [
-  { level: 1, key: "bronze", min: 0, mult: 1 },
-  { level: 2, key: "silver", min: 1000, mult: 1.5 },
-  { level: 3, key: "gold", min: 5000, mult: 2 },
-  { level: 4, key: "platinum", min: 15000, mult: 3 },
-  { level: 5, key: "diamond", min: 50000, mult: 5 },
+  { level: 1, min: 0, mult: 1 },
+  { level: 2, min: 500, mult: 1.2 },
+  { level: 3, min: 1000, mult: 1.4 },
+  { level: 4, min: 2000, mult: 1.6 },
+  { level: 5, min: 3500, mult: 1.8 },
+  { level: 6, min: 5000, mult: 2 },
+  { level: 7, min: 8000, mult: 2.2 },
+  { level: 8, min: 12000, mult: 2.5 },
+  { level: 9, min: 18000, mult: 2.8 },
+  { level: 10, min: 25000, mult: 3 },
+  { level: 11, min: 35000, mult: 3.5 },
+  { level: 12, min: 50000, mult: 4 },
+  { level: 13, min: 75000, mult: 4.5 },
+  { level: 14, min: 100000, mult: 5 },
+  { level: 15, min: 150000, mult: 5.5 },
+  { level: 16, min: 220000, mult: 6 },
+  { level: 17, min: 320000, mult: 7 },
+  { level: 18, min: 450000, mult: 8 },
+  { level: 19, min: 650000, mult: 9 },
+  { level: 20, min: 1000000, mult: 10 },
 ];
 
 function getLevelInfo(balance: number, baseReward: number) {
@@ -31,12 +47,10 @@ function getLevelInfo(balance: number, baseReward: number) {
   const next = LEVELS[idx + 1] || null;
   return {
     level: cur.level,
-    key: cur.key,
     multiplier: cur.mult,
     reward: Math.round(baseReward * cur.mult),
     currentMin: cur.min,
     nextMin: next ? next.min : null,
-    nextKey: next ? next.key : null,
   };
 }
 
@@ -122,6 +136,7 @@ export function createServer() {
     res.json({
       tokenName: config.tokenName,
       tokenSymbol: config.tokenSymbol,
+      baseReward: config.miningReward,
       miningReward: levelInfo.reward,
       miningCooldownSeconds: config.miningCooldownSeconds,
       referralBonusInviter: config.referralBonusInviter,
@@ -129,6 +144,7 @@ export function createServer() {
       verifyBonus: VERIFY_BONUS,
       botUsername,
       level: levelInfo,
+      levels: LEVELS,
       user: {
         id: Number(user.telegram_id),
         firstName: user.first_name,
@@ -236,17 +252,13 @@ export function createServer() {
 
   app.post("/api/verify/start", async (req, res) => {
     const receiver = (process.env.RECEIVER_WALLET || "").trim();
-    if (!receiver) {
-      return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
-    }
+    if (!receiver) return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
     const uid = req.telegramUser!.id;
     const user = await queryOne<{ is_verified: number; verify_code: string | null }>(
       "SELECT is_verified, verify_code FROM users WHERE telegram_id = $1",
       [uid]
     );
-    if (user?.is_verified) {
-      return res.status(400).json({ error: "Account already verified" });
-    }
+    if (user?.is_verified) return res.status(400).json({ error: "Account already verified" });
 
     const memo = user?.verify_code || `verify_${uid}`;
     if (!user?.verify_code) {
@@ -258,17 +270,13 @@ export function createServer() {
 
   app.post("/api/verify/check", async (req, res) => {
     const receiver = (process.env.RECEIVER_WALLET || "").trim();
-    if (!receiver) {
-      return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
-    }
+    if (!receiver) return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
     const uid = req.telegramUser!.id;
     const user = await queryOne<{ is_verified: number; verify_code: string | null }>(
       "SELECT is_verified, verify_code FROM users WHERE telegram_id = $1",
       [uid]
     );
-    if (user?.is_verified) {
-      return res.json({ verified: true, already: true });
-    }
+    if (user?.is_verified) return res.json({ verified: true, already: true });
 
     const memo = user?.verify_code || `verify_${uid}`;
     const headers: Record<string, string> = {};
@@ -277,9 +285,7 @@ export function createServer() {
     const url = `https://toncenter.com/api/v2/getTransactions?address=${encodeURIComponent(receiver)}&limit=30`;
     const resp = await fetch(url, { headers });
     const data = (await resp.json()) as { ok: boolean; result?: any[] };
-    if (!data.ok || !Array.isArray(data.result)) {
-      return res.json({ verified: false, pending: true });
-    }
+    if (!data.ok || !Array.isArray(data.result)) return res.json({ verified: false, pending: true });
 
     for (const tx of data.result) {
       const val = Number(tx?.in_msg?.value || 0);
@@ -294,14 +300,11 @@ export function createServer() {
            WHERE telegram_id = $3 AND is_verified = 0`,
           [txHash, VERIFY_BONUS, uid]
         );
-        if (updated > 0) {
-          return res.json({ verified: true, bonus: VERIFY_BONUS });
-        }
+        if (updated > 0) return res.json({ verified: true, bonus: VERIFY_BONUS });
       }
     }
-
     res.json({ verified: false, pending: true });
   });
 
   return app;
-    }
+}
