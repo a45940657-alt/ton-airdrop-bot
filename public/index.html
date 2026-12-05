@@ -50,11 +50,15 @@
     .task-actions{display:flex;gap:8px;margin-top:10px}.task-actions .btn{padding:11px 12px;font-size:13px}
     .stats-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:12px}
     .stat-box{background:var(--card);border:1px solid var(--bd);border-radius:16px;padding:14px;text-align:center}
-    .stat-box.act{border-color:rgba(16,185,129,.4)}.stat-val{font-size:24px;font-weight:900}.stat-lbl{font-size:11px;color:var(--mut);margin-top:4px;letter-spacing:.8px}
+    .stat-box.act{border-color:rgba(16,185,129,.4)}.stat-val{font-size:20px;font-weight:900}.stat-lbl{font-size:11px;color:var(--mut);margin-top:4px;letter-spacing:.6px}
     .ref-info{background:rgba(9,17,34,.7);border:1px solid var(--bd);border-radius:14px;padding:12px;font-size:12px;color:var(--mut);margin:12px 0;line-height:1.6}
     .link-row{display:flex;align-items:center;gap:8px;background:#091122;border:1px solid var(--bd);border-radius:12px;padding:6px 6px 6px 12px}
     .link-txt{flex:1;font-size:12px;color:var(--pri2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;direction:ltr;text-align:left}
     .copy-sq{width:38px;height:38px;border:none;border-radius:10px;background:var(--pri2);color:#050b18;font-size:16px;font-weight:800;cursor:pointer;flex-shrink:0}
+    .wd-row{display:flex;gap:8px;margin-bottom:8px}.wd-in{flex:1;background:#091122;border:1px solid var(--bd);border-radius:14px;padding:12px 14px;color:var(--txt);font-size:18px;font-weight:800;outline:none;min-width:0}
+    .wd-max{padding:0 18px;border:1px solid var(--bd);border-radius:14px;background:#0f1d36;color:var(--pri2);font-weight:800;font-size:13px;cursor:pointer}
+    .w-bar{display:flex;justify-content:space-between;align-items:center;background:rgba(0,152,234,.1);border:1px solid rgba(56,189,248,.25);border-radius:12px;padding:10px 12px;margin:10px 0 12px;font-size:13px}
+    .disc-btn{background:none;border:none;color:var(--err);font-weight:700;font-size:12px;cursor:pointer}
     .modal-bg{display:none;position:fixed;inset:0;background:rgba(0,0,0,.75);z-index:900;align-items:center;justify-content:center;padding:16px}.modal-bg.open{display:flex}
     .modal{background:#0d172c;border:1px solid #334155;border-radius:18px;width:100%;max-width:380px;padding:16px}
     .modal-hd{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;font-weight:800;font-size:16px}
@@ -98,40 +102,36 @@
     </div>
   </div>
   <div id="tab-tasks" class="section">
-    <div class="card">
-      <div class="sec-hd"><div class="ico-box">▶️</div><span id="adTitle">Watch & Earn</span></div>
-      <div class="segs"><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div></div>
-      <div class="ad-stats"><div id="adEarned" style="font-size:20px;font-weight:900;color:var(--pri2)">0 TEMP</div><div style="font-size:13px;color:var(--mut);font-weight:700">0/10</div></div>
-      <button id="adBtn" class="btn" onclick="toast(tr('adsoon'))"></button>
-    </div>
+    <div class="card"><div class="sec-hd"><div class="ico-box">▶️</div><span id="adTitle">Watch & Earn</span></div><div class="segs"><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div><div class="seg"></div></div><div class="ad-stats"><div id="adEarned" style="font-size:20px;font-weight:900;color:var(--pri2)">0 TEMP</div><div style="font-size:13px;color:var(--mut);font-weight:700">0/10</div></div><button id="adBtn" class="btn" onclick="toast(tr('adsoon'))"></button></div>
     <div id="checkinCard" class="card" style="display:none"></div>
     <div class="card"><div class="sec-hd"><div class="ico-box">📋</div><span id="tasksSecTitle">Daily Tasks</span></div><div id="tasksList"></div></div>
   </div>
   <div id="tab-ref" class="section">
-    <div class="card mine-card" style="text-align:center">
-      <div id="refHero" style="font-size:20px;font-weight:900;margin-bottom:6px"></div>
-      <div id="refSub" style="font-size:13px;color:var(--mut)"></div>
-      <div class="ref-info" id="refRules" style="text-align:start"></div>
-      <div class="task-actions"><button id="copyRefBtn" class="btn" onclick="copyRefLink()"></button><button id="shareRefBtn" class="btn btn-outline" onclick="shareRefLink()"></button></div>
-    </div>
-    <div class="card" style="display:flex;align-items:center;gap:12px">
-      <div class="ico-box" style="width:44px;height:44px;font-size:20px">🪙</div>
-      <div><div id="refEarnedLbl" style="font-size:11px;color:var(--mut);font-weight:700"></div><div id="refTotalEarned" style="font-size:22px;font-weight:900;color:var(--pri2)">0 TEMP</div></div>
-    </div>
-    <div class="card">
-      <div class="sec-hd"><div class="ico-box">🔗</div><span id="refLinkTitle"></span></div>
-      <div class="link-row"><div id="refLinkBox" class="link-txt">...</div><button class="copy-sq" onclick="copyRefLink()">📋</button></div>
-    </div>
-    <div class="stats-grid">
-      <div class="stat-box act"><div id="refActVal" class="stat-val" style="color:var(--ok)">0</div><div id="refActLbl" class="stat-lbl"></div></div>
-      <div class="stat-box"><div id="refInactVal" class="stat-val" style="color:var(--mut)">0</div><div id="refInactLbl" class="stat-lbl"></div></div>
-    </div>
+    <div class="card mine-card" style="text-align:center"><div id="refHero" style="font-size:20px;font-weight:900;margin-bottom:6px"></div><div id="refSub" style="font-size:13px;color:var(--mut)"></div><div class="ref-info" id="refRules" style="text-align:start"></div><div class="task-actions"><button id="copyRefBtn" class="btn" onclick="copyRefLink()"></button><button id="shareRefBtn" class="btn btn-outline" onclick="shareRefLink()"></button></div></div>
+    <div class="card" style="display:flex;align-items:center;gap:12px"><div class="ico-box" style="width:44px;height:44px;font-size:20px">🪙</div><div><div id="refEarnedLbl" style="font-size:11px;color:var(--mut);font-weight:700"></div><div id="refTotalEarned" style="font-size:22px;font-weight:900;color:var(--pri2)">0 TEMP</div></div></div>
+    <div class="card"><div class="sec-hd"><div class="ico-box">🔗</div><span id="refLinkTitle"></span></div><div class="link-row"><div id="refLinkBox" class="link-txt">...</div><button class="copy-sq" onclick="copyRefLink()">📋</button></div></div>
+    <div class="stats-grid"><div class="stat-box act"><div id="refActVal" class="stat-val" style="color:var(--ok)">0</div><div id="refActLbl" class="stat-lbl"></div></div><div class="stat-box"><div id="refInactVal" class="stat-val" style="color:var(--mut)">0</div><div id="refInactLbl" class="stat-lbl"></div></div></div>
     <div class="card"><div class="sec-hd"><div class="ico-box">🏆</div><span id="msTitle"></span></div><div id="msList"></div></div>
     <div class="card"><div class="sec-hd"><div class="ico-box">👥</div><span id="netTitle"></span></div><div id="netList"></div></div>
   </div>
   <div id="tab-wallet" class="section">
-    <div class="card"><div id="walletTitle" style="font-weight:700;margin-bottom:10px"></div><div id="ton-connect"></div><div id="walletAddr" style="margin-top:10px;font-size:12px;color:var(--mut);word-break:break-all"></div></div>
+    <div class="card">
+      <div class="user-box" style="margin-bottom:12px"><div id="wAvatar" class="avatar" style="width:52px;height:52px">U</div><div><div id="wName" class="uname">...</div><div id="wHandle" class="uhandle">@user</div></div></div>
+      <div class="stats-grid" style="margin-bottom:0">
+        <div class="stat-box" style="background:#091122"><div id="wWithdrawnLbl" class="stat-lbl"></div><div id="wWithdrawn" class="stat-val" style="font-size:17px;margin-top:4px">0 TEMP</div></div>
+        <div class="stat-box act" style="background:#091122"><div id="wAvailLbl" class="stat-lbl"></div><div id="wAvail" class="stat-val" style="font-size:17px;color:var(--pri2);margin-top:4px">0 TEMP</div></div>
+      </div>
+    </div>
     <div class="card"><div id="verTitle" style="font-weight:700;margin-bottom:6px"></div><div id="verDesc" style="font-size:13px;color:var(--mut);margin-bottom:12px"></div><div id="verArea"></div></div>
+    <div class="card">
+      <div class="sec-hd"><div class="ico-box">✈️</div><span id="wdTitle"></span></div>
+      <div class="wd-row"><input id="wdAmount" class="wd-in" type="number" placeholder="0" /><button id="wdMaxBtn" class="wd-max" onclick="setMaxWd()">MAX</button></div>
+      <div id="wdMinTxt" style="font-size:12px;color:var(--mut);margin-bottom:8px"></div>
+      <div id="ton-connect" style="margin-bottom:8px"></div>
+      <div id="wdWalletBar" class="w-bar" style="display:none"><span id="wdWalletShort" style="direction:ltr"></span><button id="wdDiscBtn" class="disc-btn" onclick="discWallet()">Disconnect</button></div>
+      <button id="wdBtn" class="btn" style="opacity:.75" onclick="toast(tr('wdlock'),'error')"></button>
+    </div>
+    <div class="card"><div class="sec-hd"><div class="ico-box">🕒</div><span id="wdHistTitle"></span></div><div id="wdHistEmpty" style="text-align:center;color:var(--mut);font-size:13px;padding:10px"></div></div>
   </div>
   <div id="lvlModal" class="modal-bg" onclick="if(event.target===this)closeLvlModal()"><div class="modal"><div class="modal-hd"><span id="lvlModalTitle"></span><button class="modal-x" onclick="closeLvlModal()">✕</button></div><div id="lvlModalBody" class="modal-body"></div></div></div>
   <div class="nav"><button id="nav-mine" class="active" onclick="switchTab('mine',this)"></button><button id="nav-tasks" onclick="switchTab('tasks',this)"></button><button id="nav-ref" onclick="switchTab('ref',this)"></button><button id="nav-wallet" onclick="switchTab('wallet',this)"></button></div>
@@ -141,9 +141,9 @@
     let lang=["ar","en","ru"].includes(sl)?sl:"ar", st={symbol:"TEMP",sec:0,cool:86400,canMine:false,refLink:"",me:null,tasks:[]}, timer=null, tc=null;
     const ti=l=>l<=4?"🥉":l<=8?"🥈":l<=12?"🥇":l<=16?"💎":"👑";
     const i18n={
-      ar:{btn:"🌐 AR ▾",m:"🏠 الرئيسية",t:"🎁 المهام",r:"👥 الإحالات",w:"👛 المحفظة",rl:"المكافأة",rdy:"جاهز",lt:(l,tot)=>`${ti(l)} المستوى ${l}/${tot} ⓘ`,ln:(b,m)=>`${b}/${m} للمستوى التالي`,lmax:"👑 أعلى مستوى!",lmt:"🏆 مستويات التعدين (20)",lmr:(m,s)=>`الرصيد: ${m}+ ${s}`,lrow:l=>`${ti(l)} المستوى ${l}`,mn:(r,s)=>`🔥 اجمع ${r} ${s}`,mw:t=>`⏳ متاح بعد ${t}`,mo:(r,s)=>`🎉 تم جمع ${r} ${s}!`,wc:"💳 ربط المحفظة",adt:"شاهد واربح",adb:"▶ قريباً (مشاهدة الإعلانات)",adsoon:"⏳ سيتم تفعيل الإعلانات قريباً!",ckt:"تسجيل الدخول اليومي",cks:"كل 24 ساعة",ckb:"استلام",ckdn:"✅ تم اليوم",tst:"قائمة المهام",nt:"لا توجد مهام حالياً",op:"افتح",vc:"تحقق",co:"استلام",dn:"✅ تم",of:"⚠️ افتح المهمة أولاً.",to:(r,s)=>`✅ تم التحقق! +${r} ${s}`,rh:"ادعُ أصدقاءك واكسب 🔥",rs:(v,s)=>`اربح +${v} ${s} عن كل إحالة`,rr:(ie,s)=>`ℹ️ تُحتسب الإحالة <b>نشطة</b> بعد أول تعدين لصديقك<br>① يسجل من رابطك (+${ie} ${s} له)<br>② يقوم بأول عملية تعدين`,rel:"إجمالي أرباح الإحالات",rlt:"رابط الدعوة الخاص بك",ral:"نشط",ril:"غير نشط",mst:"الإنجازات",msrow:(n,s)=>`${n} إحالة`,nett:"شبكتك",netno:"لا توجد إحالات حتى الآن",cb:"📋 نسخ الرابط",sb:"📤 مشاركة",cp:"✅ تم النسخ!",cm:"انسخ يدوياً.",sh:s=>`اجمع ${s} مجاناً!`,wt:"👛 محفظة TON",ws:a=>`المحفوظة: ${a}`,wo:"✅ تم ربط المحفظة",vt:"🛡️ توثيق الحساب (مطلوب للسحب)",vd:s=>`أرسل 0.05 TON لتوثيق حسابك ومنع البوتات، واحصل على +500 ${s}!`,vdone:"✅ حسابك موثق ومؤهل للسحب",vbtn:"💎 ادفع 0.05 TON",vchk:"🔄 فحص الدفع",vcw:"⚠️ اربط المحفظة أولاً!",vwait:"⏳ جاري التأكيد...",vok:s=>`🎉 تم التوثيق +500 ${s}!`,vno:"لم تصل بعد، انتظر ثوانٍ واضغط فحص."},
-      en:{btn:"🌐 EN ▾",m:"🏠 Home",t:"🎁 Earn",r:"👥 Invite",w:"👛 Wallet",rl:"MINED",rdy:"READY",lt:(l,tot)=>`${ti(l)} Lv.${l}/${tot} ⓘ`,ln:(b,m)=>`${b}/${m} to next`,lmax:"👑 Max level!",lmt:"🏆 Mining Levels (20)",lmr:(m,s)=>`Min: ${m}+ ${s}`,lrow:l=>`${ti(l)} Level ${l}`,mn:(r,s)=>`🔥 CLAIM ${r} ${s}`,mw:t=>`⏳ Next in ${t}`,mo:(r,s)=>`🎉 Collected ${r} ${s}!`,wc:"💳 Connect",adt:"Watch & Earn",adb:"▶ COMING SOON (WATCH AD)",adsoon:"⏳ Video ads coming soon!",ckt:"Daily Check-in",cks:"Every 24h",ckb:"CHECK IN",ckdn:"✅ Claimed",tst:"Daily Tasks",nt:"No tasks",op:"START",vc:"VERIFY",co:"CLAIM",dn:"✅ Done",of:"⚠️ Open task first.",to:(r,s)=>`✅ Verified! +${r} ${s}`,rh:"Invite Friends, Share the Fire 🔥",rs:(v,s)=>`Earn ${v} ${s} per active referral`,rr:(ie,s)=>`ℹ️ Referral is <b>active</b> after first mining:<br>① Joins via your link (+${ie} ${s})<br>② Makes first mining claim`,rel:"EARNED FROM REFERRALS",rlt:"Your Invite Link",ral:"ACTIVE",ril:"INACTIVE",mst:"Milestones",msrow:n=>`${n} Referrals`,nett:"Your Network",netno:"No referrals yet",cb:"📋 Copy Link",sb:"📤 Share",cp:"✅ Copied!",cm:"Copy manually.",sh:s=>`Earn ${s} free!`,wt:"👛 TON Wallet",ws:a=>`Saved: ${a}`,wo:"✅ Connected",vt:"🛡️ Verification (Required to Withdraw)",vd:s=>`Send 0.05 TON to verify & get +500 ${s}!`,vdone:"✅ Verified & eligible",vbtn:"💎 Pay 0.05 TON",vchk:"🔄 Check",vcw:"⚠️ Connect wallet first!",vwait:"⏳ Confirming...",vok:s=>`🎉 Verified! +500 ${s}!`,vno:"Not found yet. Try again in a few seconds."},
-      ru:{btn:"🌐 RU ▾",m:"🏠 Главная",t:"🎁 Задания",r:"👥 Друзья",w:"👛 Кошелёк",rl:"ДОБЫЧА",rdy:"ГОТОВ",lt:(l,tot)=>`${ti(l)} Ур.${l}/${tot} ⓘ`,ln:(b,m)=>`${b}/${m} до след.`,lmax:"👑 Макс. уровень!",lmt:"🏆 Уровни (20)",lmr:(m,s)=>`От ${m} ${s}`,lrow:l=>`${ti(l)} Уровень ${l}`,mn:(r,s)=>`🔥 ЗАБРАТЬ ${r} ${s}`,mw:t=>`⏳ Через ${t}`,mo:(r,s)=>`🎉 Получено ${r} ${s}!`,wc:"💳 Кошелёк",adt:"Смотри и зарабатывай",adb:"▶ СКОРО (РЕКЛАМА)",adsoon:"⏳ Скоро будет доступно!",ckt:"Ежедневный вход",cks:"Каждые 24 ч.",ckb:"ЗАБРАТЬ",ckdn:"✅ Получено",tst:"Задания",nt:"Нет заданий",op:"СТАРТ",vc:"ПРОВЕРИТЬ",co:"ЗАБРАТЬ",dn:"✅ Готово",of:"⚠️ Сначала откройте.",to:(r,s)=>`✅ +${r} ${s}`,rh:"Приглашайте друзей 🔥",rs:(v,s)=>`+${v} ${s} за активного друга`,rr:(ie,s)=>`ℹ️ Друг становится <b>активным</b> после первого майнинга (+${ie} ${s})`,rel:"ЗАРАБОТАНО С ДРУЗЕЙ",rlt:"Ваша ссылка",ral:"АКТИВНЫЕ",ril:"НЕАКТИВНЫЕ",mst:"Достижения",msrow:n=>`${n} друзей`,nett:"Ваша сеть",netno:"Пока нет рефералов",cb:"📋 Копировать",sb:"📤 Поделиться",cp:"✅ Скопировано!",cm:"Скопируйте вручную.",sh:s=>`Собирай ${s}!`,wt:"👛 Кошелёк TON",ws:a=>`Сохранён: ${a}`,wo:"✅ Подключён",vt:"🛡️ Верификация (для вывода)",vd:s=>`Отправьте 0.05 TON и получите +500 ${s}!`,vdone:"✅ Подтверждён",vbtn:"💎 Оплатить 0.05 TON",vchk:"🔄 Проверить",vcw:"⚠️ Подключите кошелёк!",vwait:"⏳ Проверка...",vok:s=>`🎉 +500 ${s}!`,vno:"Не найдено. Попробуйте через пару секунд."}
+      ar:{btn:"🌐 AR ▾",m:"🏠 الرئيسية",t:"🎁 المهام",r:"👥 الإحالات",w:"👛 المحفظة",rl:"المكافأة",rdy:"جاهز",lt:(l,tot)=>`${ti(l)} المستوى ${l}/${tot} ⓘ`,ln:(b,m)=>`${b}/${m} للمستوى التالي`,lmax:"👑 أعلى مستوى!",lmt:"🏆 مستويات التعدين (20)",lmr:(m,s)=>`الرصيد: ${m}+ ${s}`,lrow:l=>`${ti(l)} المستوى ${l}`,mn:(r,s)=>`🔥 اجمع ${r} ${s}`,mw:t=>`⏳ متاح بعد ${t}`,mo:(r,s)=>`🎉 تم جمع ${r} ${s}!`,wc:"💳 ربط المحفظة",adt:"شاهد واربح",adb:"▶ قريباً (مشاهدة الإعلانات)",adsoon:"⏳ سيتم تفعيل الإعلانات قريباً!",ckt:"تسجيل الدخول اليومي",cks:"كل 24 ساعة",ckb:"استلام",ckdn:"✅ تم اليوم",tst:"قائمة المهام",nt:"لا توجد مهام حالياً",op:"افتح",vc:"تحقق",co:"استلام",dn:"✅ تم",of:"⚠️ افتح المهمة أولاً.",to:(r,s)=>`✅ تم التحقق! +${r} ${s}`,rh:"ادعُ أصدقاءك واكسب 🔥",rs:(v,s)=>`اربح +${v} ${s} عن كل إحالة`,rr:(ie,s)=>`ℹ️ تُحتسب الإحالة <b>نشطة</b> بعد أول تعدين لصديقك<br>① يسجل من رابطك (+${ie} ${s} له)<br>② يقوم بأول عملية تعدين`,rel:"إجمالي أرباح الإحالات",rlt:"رابط الدعوة الخاص بك",ral:"نشط",ril:"غير نشط",mst:"الإنجازات",msrow:n=>`${n} إحالة`,nett:"شبكتك",netno:"لا توجد إحالات حتى الآن",cb:"📋 نسخ الرابط",sb:"📤 مشاركة",cp:"✅ تم النسخ!",cm:"انسخ يدوياً.",sh:s=>`اجمع ${s} مجاناً!`,wwl:"إجمالي المسحوب",wal:"المتاح للسحب",wdt:"سحب الرصيد",wdmin:s=>`الحد الأدنى للسحب: 10,000 ${s}`,wdbtn:"🔒 السحب مقفل حتى إدراج العملة",wdlock:"🔒 السحب مقفل حالياً حتى إدراج العملة (الحد الأدنى 10,000)!",wdht:"سجل السحوبات",wdhe:"لا توجد سحوبات حتى الآن",wddisc:"فصل المحفظة",vt:"🛡️ توثيق الحساب (مطلوب للسحب)",vd:s=>`أرسل 0.05 TON لتوثيق حسابك ومنع البوتات، واحصل على +500 ${s}!`,vdone:"✅ حسابك موثق ومؤهل للسحب",vbtn:"💎 ادفع 0.05 TON",vchk:"🔄 فحص الدفع",vcw:"⚠️ اربط المحفظة أولاً!",vwait:"⏳ جاري التأكيد...",vok:s=>`🎉 تم التوثيق +500 ${s}!`,vno:"لم تصل بعد، انتظر ثوانٍ واضغط فحص."},
+      en:{btn:"🌐 EN ▾",m:"🏠 Home",t:"🎁 Earn",r:"👥 Invite",w:"👛 Wallet",rl:"MINED",rdy:"READY",lt:(l,tot)=>`${ti(l)} Lv.${l}/${tot} ⓘ`,ln:(b,m)=>`${b}/${m} to next`,lmax:"👑 Max level!",lmt:"🏆 Mining Levels (20)",lmr:(m,s)=>`Min: ${m}+ ${s}`,lrow:l=>`${ti(l)} Level ${l}`,mn:(r,s)=>`🔥 CLAIM ${r} ${s}`,mw:t=>`⏳ Next in ${t}`,mo:(r,s)=>`🎉 Collected ${r} ${s}!`,wc:"💳 Connect",adt:"Watch & Earn",adb:"▶ COMING SOON (WATCH AD)",adsoon:"⏳ Video ads coming soon!",ckt:"Daily Check-in",cks:"Every 24h",ckb:"CHECK IN",ckdn:"✅ Claimed",tst:"Daily Tasks",nt:"No tasks",op:"START",vc:"VERIFY",co:"CLAIM",dn:"✅ Done",of:"⚠️ Open task first.",to:(r,s)=>`✅ Verified! +${r} ${s}`,rh:"Invite Friends, Share the Fire 🔥",rs:(v,s)=>`Earn ${v} ${s} per active referral`,rr:(ie,s)=>`ℹ️ Referral is <b>active</b> after first mining:<br>① Joins via your link (+${ie} ${s})<br>② Makes first mining claim`,rel:"EARNED FROM REFERRALS",rlt:"Your Invite Link",ral:"ACTIVE",ril:"INACTIVE",mst:"Milestones",msrow:n=>`${n} Referrals`,nett:"Your Network",netno:"No referrals yet",cb:"📋 Copy Link",sb:"📤 Share",cp:"✅ Copied!",cm:"Copy manually.",sh:s=>`Earn ${s} free!`,wwl:"TOTAL WITHDRAWN",wal:"AVAILABLE TO WITHDRAW",wdt:"Withdraw",wdmin:s=>`Minimum: 10,000 ${s}`,wdbtn:"🔒 WITHDRAW (LOCKED UNTIL LISTING)",wdlock:"🔒 Withdrawals are locked until token listing (Min: 10,000)!",wdht:"Withdrawal History",wdhe:"No withdrawals yet",wddisc:"Disconnect",vt:"🛡️ Verification (Required to Withdraw)",vd:s=>`Send 0.05 TON to verify & get +500 ${s}!`,vdone:"✅ Verified & eligible",vbtn:"💎 Pay 0.05 TON",vchk:"🔄 Check",vcw:"⚠️ Connect wallet first!",vwait:"⏳ Confirming...",vok:s=>`🎉 Verified! +500 ${s}!`,vno:"Not found yet. Try again in a few seconds."},
+      ru:{btn:"🌐 RU ▾",m:"🏠 Главная",t:"🎁 Задания",r:"👥 Друзья",w:"👛 Кошелёк",rl:"ДОБЫЧА",rdy:"ГОТОВ",lt:(l,tot)=>`${ti(l)} Ур.${l}/${tot} ⓘ`,ln:(b,m)=>`${b}/${m} до след.`,lmax:"👑 Макс. уровень!",lmt:"🏆 Уровни (20)",lmr:(m,s)=>`От ${m} ${s}`,lrow:l=>`${ti(l)} Уровень ${l}`,mn:(r,s)=>`🔥 ЗАБРАТЬ ${r} ${s}`,mw:t=>`⏳ Через ${t}`,mo:(r,s)=>`🎉 Получено ${r} ${s}!`,wc:"💳 Кошелёк",adt:"Смотри и зарабатывай",adb:"▶ СКОРО (РЕКЛАМА)",adsoon:"⏳ Скоро будет доступно!",ckt:"Ежедневный вход",cks:"Каждые 24 ч.",ckb:"ЗАБРАТЬ",ckdn:"✅ Получено",tst:"Задания",nt:"Нет заданий",op:"СТАРТ",vc:"ПРОВЕРИТЬ",co:"ЗАБРАТЬ",dn:"✅ Готово",of:"⚠️ Сначала откройте.",to:(r,s)=>`✅ +${r} ${s}`,rh:"Приглашайте друзей 🔥",rs:(v,s)=>`+${v} ${s} за активного друга`,rr:(ie,s)=>`ℹ️ Друг становится <b>активным</b> после первого майнинга (+${ie} ${s})`,rel:"ЗАРАБОТАНО С ДРУЗЕЙ",rlt:"Ваша ссылка",ral:"АКТИВНЫЕ",ril:"НЕАКТИВНЫЕ",mst:"Достижения",msrow:n=>`${n} друзей`,nett:"Ваша сеть",netno:"Пока нет рефералов",cb:"📋 Копировать",sb:"📤 Поделиться",cp:"✅ Скопировано!",cm:"Скопируйте вручную.",sh:s=>`Собирай ${s}!`,wwl:"ВЫВЕДЕНО",wal:"ДОСТУПНО К ВЫВОДУ",wdt:"Вывод средств",wdmin:s=>`Минимум: 10,000 ${s}`,wdbtn:"🔒 ВЫВОД ЗАКРЫТ ДО ЛИСТИНГА",wdlock:"🔒 Вывод будет открыт после листинга (мин. 10,000)!",wdht:"История выводов",wdhe:"Выводов пока нет",wddisc:"Отключить",vt:"🛡️ Верификация (для вывода)",vd:s=>`Отправьте 0.05 TON и получите +500 ${s}!`,vdone:"✅ Подтверждён",vbtn:"💎 Оплатить 0.05 TON",vchk:"🔄 Проверить",vcw:"⚠️ Подключите кошелёк!",vwait:"⏳ Проверка...",vok:s=>`🎉 +500 ${s}!`,vno:"Не найдено. Попробуйте через пару секунд."}
     };
     const tr=(k,...a)=>typeof i18n[lang][k]==="function"?i18n[lang][k](...a):i18n[lang][k];
     function toggleMenu(e){e.stopPropagation();document.getElementById("langMenu").classList.toggle("open")}
@@ -153,7 +153,7 @@
       document.documentElement.lang=lang;document.documentElement.dir=lang==="ar"?"rtl":"ltr";
       document.getElementById("langBtn").textContent=tr("btn");
       document.querySelectorAll(".lang-opt").forEach(o=>{const c=o.dataset.lang===lang;o.classList.toggle("active",c);o.querySelector(".chk").textContent=c?"✓":"";});
-      [["nav-mine","m"],["nav-tasks","t"],["nav-ref","r"],["nav-wallet","w"],["ringLbl","rl"],["adTitle","adt"],["adBtn","adb"],["tasksSecTitle","tst"],["refHero","rh"],["refEarnedLbl","rel"],["refLinkTitle","rlt"],["refActLbl","ral"],["refInactLbl","ril"],["msTitle","mst"],["netTitle","nett"],["copyRefBtn","cb"],["shareRefBtn","sb"],["walletTitle","wt"],["verTitle","vt"]].forEach(([id,k])=>document.getElementById(id).textContent=tr(k));
+      [["nav-mine","m"],["nav-tasks","t"],["nav-ref","r"],["nav-wallet","w"],["ringLbl","rl"],["adTitle","adt"],["adBtn","adb"],["tasksSecTitle","tst"],["refHero","rh"],["refEarnedLbl","rel"],["refLinkTitle","rlt"],["refActLbl","ral"],["refInactLbl","ril"],["msTitle","mst"],["netTitle","nett"],["copyRefBtn","cb"],["shareRefBtn","sb"],["wWithdrawnLbl","wwl"],["wAvailLbl","wal"],["wdTitle","wdt"],["wdBtn","wdbtn"],["wdHistTitle","wdht"],["wdHistEmpty","wdhe"],["wdDiscBtn","wddisc"],["verTitle","vt"]].forEach(([id,k])=>document.getElementById(id).textContent=tr(k));
       if(st.me)renderMe(st.me);if(st.tasks.length)renderTasks(st.tasks);updMine();
     }
     function openLvlModal(){const list=st.me?.levels||[],curL=st.me?.level?.level||1,base=st.me?.baseReward||50;document.getElementById("lvlModalTitle").textContent=tr("lmt");document.getElementById("lvlModalBody").innerHTML=list.map(x=>`<div class="lvl-item ${x.level===curL?"cur":""}"><div><b>${tr("lrow",x.level)}</b><div style="font-size:11px;color:var(--mut)">${tr("lmr",x.min,st.symbol)}</div></div><div style="text-align:end;color:#fbbf24;font-weight:800">⚡ ${x.mult}x<div style="font-size:11px;color:var(--ok)">+${Math.round(base*x.mult)} ${st.symbol}</div></div></div>`).join("");document.getElementById("lvlModal").classList.add("open")}
@@ -171,14 +171,19 @@
     const esc=s=>String(s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
     function renderMe(d){
       st.me=d;st.symbol=d.tokenSymbol;st.canMine=d.user.canMine;st.sec=d.user.secondsUntilNextMine;st.cool=d.miningCooldownSeconds||86400;
-      document.getElementById("avatarBox").innerHTML=tgUser.photo_url?`<img src="${tgUser.photo_url}" alt="u">`:(d.user.firstName?.[0]||"U");
-      document.getElementById("welcomeText").textContent=d.user.firstName+(d.user.isVerified?" ✅":"");
-      document.getElementById("uHandle").textContent=tgUser.username?"@"+tgUser.username:`ID: ${d.user.id}`;
+      const avHtml=tgUser.photo_url?`<img src="${tgUser.photo_url}" alt="u">`:(d.user.firstName?.[0]||"U"), nm=d.user.firstName+(d.user.isVerified?" ✅":""), hd=tgUser.username?"@"+tgUser.username:`ID: ${d.user.id}`;
+      document.getElementById("avatarBox").innerHTML=avHtml;document.getElementById("wAvatar").innerHTML=avHtml;
+      document.getElementById("welcomeText").textContent=nm;document.getElementById("wName").textContent=nm;
+      document.getElementById("uHandle").textContent=hd;document.getElementById("wHandle").textContent=hd;
       document.getElementById("balanceText").textContent=`${d.user.balance} ${d.tokenSymbol}`;
+      document.getElementById("wWithdrawn").textContent=`0 ${d.tokenSymbol}`;document.getElementById("wAvail").textContent=`${d.user.balance} ${d.tokenSymbol}`;
+      document.getElementById("wdMinTxt").textContent=tr("wdmin",d.tokenSymbol);
       document.getElementById("adEarned").textContent=`0 ${d.tokenSymbol}`;
       document.getElementById("ringVal").textContent=d.miningReward;document.getElementById("ringSym").textContent=d.tokenSymbol;
       document.getElementById("tokenNameTxt").textContent=d.tokenName;document.getElementById("tokenSymTxt").textContent="$"+d.tokenSymbol;document.getElementById("coinMiniSym").textContent=d.tokenSymbol;
-      const w=d.user.tonWallet;document.getElementById("topWalletBtn").textContent=w?`💳 ${w.slice(0,4)}...${w.slice(-4)}`:tr("wc");
+      const w=d.user.tonWallet, shW=w?`${w.slice(0,6)}...${w.slice(-4)}`:"";
+      document.getElementById("topWalletBtn").textContent=w?`💳 ${w.slice(0,4)}...${w.slice(-4)}`:tr("wc");
+      document.getElementById("wdWalletBar").style.display=w?"flex":"none";if(w)document.getElementById("wdWalletShort").textContent=`💳 ${shW}`;
       if(d.level){
         document.getElementById("lvlPill").textContent=tr("lt",d.level.level,d.levels?.length||20);
         document.getElementById("lvlMult").textContent=`⚡ BOOST ${d.level.multiplier}x`;document.getElementById("multChip").textContent=`⚡ ${d.level.multiplier}x`;
@@ -186,16 +191,15 @@
         else{document.getElementById("lvlProg").style.width="100%";document.getElementById("lvlSub").textContent=tr("lmax");}
       }
       const ib=d.referralBonusInviter||0,ie=d.referralBonusInvitee||0,rf=d.user.referrals||0,act=d.user.activeReferrals||0,inact=d.user.inactiveReferrals||0;
-      document.getElementById("refSub").textContent=tr("rs",ib,d.tokenSymbol);
-      document.getElementById("refRules").innerHTML=tr("rr",ie,d.tokenSymbol);
-      document.getElementById("refTotalEarned").textContent=`${rf*ib} ${d.tokenSymbol}`;
-      document.getElementById("refActVal").textContent=act;document.getElementById("refInactVal").textContent=inact;
+      document.getElementById("refSub").textContent=tr("rs",ib,d.tokenSymbol);document.getElementById("refRules").innerHTML=tr("rr",ie,d.tokenSymbol);
+      document.getElementById("refTotalEarned").textContent=`${rf*ib} ${d.tokenSymbol}`;document.getElementById("refActVal").textContent=act;document.getElementById("refInactVal").textContent=inact;
       st.refLink=d.botUsername?`https://t.me/${d.botUsername}?start=ref_${d.user.id}`:"";document.getElementById("refLinkBox").textContent=st.refLink||tr("rle");
       document.getElementById("msList").innerHTML=(d.milestones||[]).map(m=>{const p=Math.min(100,Math.round((act/m.target)*100)),ok=act>=m.target;return `<div class="ms-item"><div class="task-item" style="background:none;border:none;padding:0;margin:0"><div class="task-l"><div class="ico-box">${m.claimed?"✅":(ok?"🎁":"🔒")}</div><div><div class="task-title">${tr("msrow",m.target)}</div><div class="task-rwd">+${m.reward} ${esc(d.tokenSymbol)}</div></div></div>${m.claimed?`<div class="done-pill">${tr("dn")}</div>`:(ok?`<button class="btn btn-sm" onclick="claimMs(${m.target})">${tr("co")}</button>`:`<span style="font-size:11px;color:var(--mut)">${act}/${m.target}</span>`)}</div><div class="prog-bg"><div class="prog-fill" style="width:${p}%"></div></div></div>`}).join("");
       const net=d.user.network||[];document.getElementById("netList").innerHTML=net.length?net.map(u=>`<div class="task-item"><div class="task-l"><div class="ico-box">👤</div><div><div class="task-title">${esc(u.name)}</div><div style="font-size:11px;color:var(--mut)">${u.username?"@"+esc(u.username):""}</div></div></div><span class="dot ${u.active?"":"wait"}"></span></div>`).join(""):`<div style="text-align:center;color:var(--mut);font-size:13px;padding:12px">${tr("netno")}</div>`;
-      if(w)document.getElementById("walletAddr").textContent=tr("ws",w);
       renderVerify(Boolean(d.user.isVerified));updMine();
     }
+    function setMaxWd(){if(st.me)document.getElementById("wdAmount").value=st.me.user.balance}
+    async function discWallet(){try{if(tc?.connected)await tc.disconnect();document.getElementById("wdWalletBar").style.display="none";document.getElementById("topWalletBtn").textContent=tr("wc")}catch(e){}}
     async function claimMs(t){try{const r=await api(`/api/referrals/milestone/${t}`,{method:"POST"});toast(`🎉 +${r.reward} ${st.symbol}`);await loadMe()}catch(e){toast(e.message,"error")}}
     async function loadMe(){try{renderMe(await api("/api/me"));if(timer)clearInterval(timer);timer=setInterval(()=>{if(st.sec>0){st.sec--;if(st.sec===0)st.canMine=true;updMine()}},1000)}catch(e){toast(e.message,"error")}}
     async function copyRefLink(){if(!st.refLink)return;try{await navigator.clipboard.writeText(st.refLink);toast(tr("cp"))}catch{toast(tr("cm"),"error")}}
@@ -211,9 +215,9 @@
     }
     async function loadTasks(){try{renderTasks((await api("/api/tasks")).tasks)}catch(e){document.getElementById("tasksList").innerHTML=`<div style="color:var(--err)">${esc(e.message)}</div>`}}
     applyLang();loadMe();loadTasks();
-    try{tc=new TON_CONNECT_UI.TonConnectUI({manifestUrl:location.origin+"/tonconnect-manifest.json",buttonRootId:"ton-connect"});tc.onStatusChange(async w=>{if(w?.account?.address){try{await api("/api/wallet",{method:"POST",body:JSON.stringify({address:w.account.address})});document.getElementById("walletAddr").textContent=tr("ws",w.account.address);document.getElementById("topWalletBtn").textContent=`💳 ${w.account.address.slice(0,4)}...${w.account.address.slice(-4)}`;toast(tr("wo"))}catch(e){toast(e.message,"error")}}})}catch(e){}
+    try{tc=new TON_CONNECT_UI.TonConnectUI({manifestUrl:location.origin+"/tonconnect-manifest.json",buttonRootId:"ton-connect"});tc.onStatusChange(async w=>{if(w?.account?.address){try{await api("/api/wallet",{method:"POST",body:JSON.stringify({address:w.account.address})});document.getElementById("topWalletBtn").textContent=`💳 ${w.account.address.slice(0,4)}...${w.account.address.slice(-4)}`;document.getElementById("wdWalletBar").style.display="flex";document.getElementById("wdWalletShort").textContent=`💳 ${w.account.address.slice(0,6)}...${w.account.address.slice(-4)}`;toast(tr("wo"))}catch(e){toast(e.message,"error")}}})}catch(e){}
     async function checkVerify(m=false){try{const r=await api("/api/verify/check",{method:"POST"});if(r.verified){toast(tr("vok",st.symbol));await loadMe();return true}if(m)toast(tr("vno"),"error")}catch(e){if(m)toast(e.message,"error")}return false}
     async function payVerify(){if(!tc?.wallet?.account?.address){toast(tr("vcw"),"error");return}try{const d=await api("/api/verify/start",{method:"POST"});await tc.sendTransaction({validUntil:Math.floor(Date.now()/1000)+300,messages:[{address:d.receiver,amount:d.amount,payload:d.payload}]});toast(tr("vwait"));for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,4500));if(await checkVerify(false))return}toast(tr("vno"),"error")}catch(e){toast(e.message,"error")}}
   </script>
 </body>
-                                                                                                                                                                                                                  </html>
+                                                                                                                                                                                    </html>
