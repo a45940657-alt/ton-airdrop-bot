@@ -15,6 +15,8 @@ declare global {
 
 const VERIFY_AMOUNT_NANO = "50000000";
 const VERIFY_BONUS = 500;
+const AD_REWARD = 25;
+const AD_DAILY_LIMIT = 10;
 const REF_MILESTONES: Record<number, number> = { 50: 1000, 100: 2500, 250: 5000, 500: 10000, 1000: 25000 };
 
 const LEVELS = [
@@ -112,6 +114,7 @@ export function createServer() {
 
   app.get("/api/me", async (req, res) => {
     const uid = req.telegramUser!.id;
+    const today = new Date().toISOString().slice(0, 10);
     const user = await queryOne<any>("SELECT * FROM users WHERE telegram_id = $1", [uid]);
     const refUsers = await query<{ first_name: string; username: string | null; last_mine_at: number }>(
       "SELECT first_name, username, last_mine_at FROM users WHERE referrer_id = $1 ORDER BY created_at DESC LIMIT 50",
@@ -119,6 +122,10 @@ export function createServer() {
     );
     const activeRefs = refUsers.filter((u) => Number(u.last_mine_at || 0) > 0).length;
     const claimedM = await query<{ task_id: string }>("SELECT task_id FROM user_tasks WHERE telegram_id = $1 AND task_id LIKE 'ref_m_%'", [uid]);
+    const adRow = await queryOne<{ total: number }>(
+      "SELECT COUNT(*)::int AS total FROM user_tasks WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'ad_%'",
+      [uid, today]
+    );
     const announcements = await query<{ id: number; title: string; body: string; created_at: number }>(
       "SELECT id, title, body, created_at FROM announcements ORDER BY id DESC LIMIT 15"
     );
@@ -141,6 +148,9 @@ export function createServer() {
       referralBonusInviter: config.referralBonusInviter,
       referralBonusInvitee: config.referralBonusInvitee,
       verifyBonus: VERIFY_BONUS,
+      adReward: AD_REWARD,
+      adDailyLimit: AD_DAILY_LIMIT,
+      adsGramBlockId: (process.env.ADSGRAM_BLOCK_ID || "").trim(),
       botUsername,
       launchDate: launchRow?.value || "soon",
       announcements: announcements.map((a) => ({ ...a, created_at: Number(a.created_at) })),
@@ -160,6 +170,7 @@ export function createServer() {
         referrals: refUsers.length,
         activeReferrals: activeRefs,
         inactiveReferrals: refUsers.length - activeRefs,
+        adsWatchedToday: adRow?.total ?? 0,
         network: refUsers.slice(0, 20).map((u) => ({ name: u.first_name, username: u.username, active: Number(u.last_mine_at || 0) > 0 })),
         elapsedSeconds: elapsed,
         minedNow,
@@ -167,6 +178,28 @@ export function createServer() {
         secondsUntilNextMine: Math.max(0, cool - elapsed),
       },
     });
+  });
+
+  app.post("/api/ads/claim", async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const today = new Date().toISOString().slice(0, 10);
+    const adRow = await queryOne<{ total: number }>(
+      "SELECT COUNT(*)::int AS total FROM user_tasks WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'ad_%'",
+      [uid, today]
+    );
+    const watched = adRow?.total ?? 0;
+    if (watched >= AD_DAILY_LIMIT) return res.status(400).json({ error: "Daily ad limit reached" });
+
+    const taskId = `ad_${watched + 1}`;
+    await dbReady;
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      await client.query("INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, $4)", [uid, taskId, Math.floor(Date.now() / 1000), today]);
+      await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [AD_REWARD, uid]);
+      await client.query("COMMIT");
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+    res.json({ claimed: true, reward: AD_REWARD, adsWatchedToday: watched + 1 });
   });
 
   app.post("/api/referrals/milestone/:target", async (req, res) => {
@@ -201,9 +234,7 @@ export function createServer() {
     const elapsed = lastMine > 0 ? Math.min(cool, Math.max(0, now - lastMine)) : cool;
     const levelInfo = getLevelInfo(balance, config.miningReward);
     const reward = Math.floor((elapsed / cool) * levelInfo.reward);
-    if (reward < 1) {
-      return res.status(429).json({ error: "ينتظر التعدين تجميع 1 نقطة على الأقل" });
-    }
+    if (reward < 1) return res.status(429).json({ error: "ينتظر التعدين تجميع 1 نقطة على الأقل" });
     const newBalance = balance + reward;
     await execute("UPDATE users SET balance = $1, last_mine_at = $2 WHERE telegram_id = $3", [newBalance, now, uid]);
     res.json({ reward, balance: newBalance, secondsUntilNextMine: cool, level: getLevelInfo(newBalance, config.miningReward) });
@@ -294,4 +325,4 @@ export function createServer() {
   });
 
   return app;
-}
+   }
