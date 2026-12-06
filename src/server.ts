@@ -1,6 +1,6 @@
 import { beginCell } from "@ton/core";
 import crypto from "crypto";
-import express from "express";
+import express, { NextFunction, Request, Response } from "express";
 import path from "path";
 import { config } from "./config";
 import { dbReady, execute, pool, query, queryOne } from "./db";
@@ -41,6 +41,9 @@ const LEVELS = [
   { level: 19, min: 270000, mult: 9 },
   { level: 20, min: 350000, mult: 10 },
 ];
+
+const wrap = (fn: (req: Request, res: Response, next: NextFunction) => Promise<any>) =>
+  (req: Request, res: Response, next: NextFunction) => Promise.resolve(fn(req, res, next)).catch(next);
 
 function getLevelInfo(balance: number, baseReward: number) {
   let idx = 0;
@@ -100,7 +103,7 @@ export function createServer() {
   app.use(express.json());
   app.use(express.static(path.join(process.cwd(), "public")));
 
-  app.use("/api", async (req, res, next) => {
+  app.use("/api", wrap(async (req, res, next) => {
     const initData = req.header("x-telegram-init-data") || "";
     const user = verifyTelegramInitData(initData, config.botToken);
     if (!user) return res.status(401).json({ error: "Unauthorized Telegram session" });
@@ -110,9 +113,9 @@ export function createServer() {
       [user.id, user.username || null, user.first_name || "مستخدم"]
     );
     next();
-  });
+  }));
 
-  app.get("/api/me", async (req, res) => {
+  app.get("/api/me", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
     const today = new Date().toISOString().slice(0, 10);
     const user = await queryOne<any>("SELECT * FROM users WHERE telegram_id = $1", [uid]);
@@ -178,9 +181,9 @@ export function createServer() {
         secondsUntilNextMine: Math.max(0, cool - elapsed),
       },
     });
-  });
+  }));
 
-  app.post("/api/ads/claim", async (req, res) => {
+  app.post("/api/ads/claim", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
     const today = new Date().toISOString().slice(0, 10);
     const adRow = await queryOne<{ total: number }>(
@@ -195,14 +198,18 @@ export function createServer() {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      await client.query("INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, $4)", [uid, taskId, Math.floor(Date.now() / 1000), today]);
+      const ins = await client.query(
+        "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, $4) ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
+        [uid, taskId, Math.floor(Date.now() / 1000), today]
+      );
+      if (ins.rowCount === 0) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Already claimed" }); }
       await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [AD_REWARD, uid]);
       await client.query("COMMIT");
     } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
     res.json({ claimed: true, reward: AD_REWARD, adsWatchedToday: watched + 1 });
-  });
+  }));
 
-  app.post("/api/referrals/milestone/:target", async (req, res) => {
+  app.post("/api/referrals/milestone/:target", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
     const target = Number(req.params.target);
     const reward = REF_MILESTONES[target];
@@ -210,21 +217,23 @@ export function createServer() {
     const activeRow = await queryOne<{ total: number }>("SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1 AND last_mine_at > 0", [uid]);
     if ((activeRow?.total ?? 0) < target) return res.status(400).json({ error: "Not enough active referrals yet" });
     const taskId = `ref_m_${target}`;
-    const existing = await queryOne("SELECT 1 FROM user_tasks WHERE telegram_id = $1 AND task_id = $2", [uid, taskId]);
-    if (existing) return res.status(400).json({ error: "Already claimed" });
 
     await dbReady;
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      await client.query("INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, 'once')", [uid, taskId, Math.floor(Date.now() / 1000)]);
+      const ins = await client.query(
+        "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, 'once') ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
+        [uid, taskId, Math.floor(Date.now() / 1000)]
+      );
+      if (ins.rowCount === 0) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Already claimed" }); }
       await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [reward, uid]);
       await client.query("COMMIT");
     } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
     res.json({ claimed: true, reward });
-  });
+  }));
 
-  app.post("/api/mine", async (req, res) => {
+  app.post("/api/mine", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
     const now = Math.floor(Date.now() / 1000);
     const user = await queryOne<{ last_mine_at: number; balance: number }>("SELECT last_mine_at, balance FROM users WHERE telegram_id = $1", [uid]);
@@ -238,9 +247,9 @@ export function createServer() {
     const newBalance = balance + reward;
     await execute("UPDATE users SET balance = $1, last_mine_at = $2 WHERE telegram_id = $3", [newBalance, now, uid]);
     res.json({ reward, balance: newBalance, secondsUntilNextMine: cool, level: getLevelInfo(newBalance, config.miningReward) });
-  });
+  }));
 
-  app.get("/api/tasks", async (req, res) => {
+  app.get("/api/tasks", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
     const today = new Date().toISOString().slice(0, 10);
     const tasks = await query<any>("SELECT * FROM tasks");
@@ -253,9 +262,9 @@ export function createServer() {
         completed: doneSet.has(t.id),
       })),
     });
-  });
+  }));
 
-  app.post("/api/tasks/:id/claim", async (req, res) => {
+  app.post("/api/tasks/:id/claim", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
     const task = await queryOne<any>("SELECT * FROM tasks WHERE id = $1", [req.params.id]);
     if (!task) return res.status(404).json({ error: "Task not found" });
@@ -267,28 +276,31 @@ export function createServer() {
     }
     const today = new Date().toISOString().slice(0, 10);
     const dayKey = task.type === "daily" ? today : "once";
-    const existing = await queryOne("SELECT 1 FROM user_tasks WHERE telegram_id = $1 AND task_id = $2 AND day_key = $3", [uid, task.id, dayKey]);
-    if (existing) return res.status(400).json({ error: "Task already claimed" });
+
     await dbReady;
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      await client.query("INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, $4)", [uid, task.id, Math.floor(Date.now() / 1000), dayKey]);
+      const ins = await client.query(
+        "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, $4) ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
+        [uid, task.id, Math.floor(Date.now() / 1000), dayKey]
+      );
+      if (ins.rowCount === 0) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Task already claimed" }); }
       await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [task.reward, uid]);
       await client.query("COMMIT");
     } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
     res.json({ claimed: true, reward: task.reward });
-  });
+  }));
 
-  app.post("/api/wallet", async (req, res) => {
+  app.post("/api/wallet", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
     const { address } = req.body as { address?: string };
     if (!address) return res.status(400).json({ error: "Missing wallet address" });
     await execute("UPDATE users SET ton_wallet = $1 WHERE telegram_id = $2", [address, uid]);
     res.json({ saved: true, address });
-  });
+  }));
 
-  app.post("/api/verify/start", async (req, res) => {
+  app.post("/api/verify/start", wrap(async (req, res) => {
     const receiver = (process.env.RECEIVER_WALLET || "").trim();
     if (!receiver) return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
     const uid = req.telegramUser!.id;
@@ -298,9 +310,9 @@ export function createServer() {
     if (!user?.verify_code) await execute("UPDATE users SET verify_code = $1 WHERE telegram_id = $2", [memo, uid]);
     const payload = beginCell().storeUint(0, 32).storeStringTail(memo).endCell().toBoc().toString("base64");
     res.json({ receiver, amount: VERIFY_AMOUNT_NANO, payload, memo });
-  });
+  }));
 
-  app.post("/api/verify/check", async (req, res) => {
+  app.post("/api/verify/check", wrap(async (req, res) => {
     const receiver = (process.env.RECEIVER_WALLET || "").trim();
     if (!receiver) return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
     const uid = req.telegramUser!.id;
@@ -322,6 +334,11 @@ export function createServer() {
       }
     }
     res.json({ verified: false, pending: true });
+  }));
+
+  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
+    console.error("API error:", err);
+    res.status(500).json({ error: "Server error, please try again" });
   });
 
   return app;
