@@ -118,10 +118,11 @@ export function createServer() {
       [uid]
     );
     const activeRefs = refUsers.filter((u) => Number(u.last_mine_at || 0) > 0).length;
-    const claimedM = await query<{ task_id: string }>(
-      "SELECT task_id FROM user_tasks WHERE telegram_id = $1 AND task_id LIKE 'ref_m_%'",
-      [uid]
+    const claimedM = await query<{ task_id: string }>("SELECT task_id FROM user_tasks WHERE telegram_id = $1 AND task_id LIKE 'ref_m_%'", [uid]);
+    const announcements = await query<{ id: number; title: string; body: string; created_at: number }>(
+      "SELECT id, title, body, created_at FROM announcements ORDER BY id DESC LIMIT 15"
     );
+    const launchRow = await queryOne<{ value: string }>("SELECT value FROM app_settings WHERE key = 'launch_date'");
     const botUsername = await getBotUsername();
     const now = Math.floor(Date.now() / 1000);
     const balance = Number(user.balance || 0);
@@ -138,6 +139,8 @@ export function createServer() {
       referralBonusInvitee: config.referralBonusInvitee,
       verifyBonus: VERIFY_BONUS,
       botUsername,
+      launchDate: launchRow?.value || "soon",
+      announcements: announcements.map((a) => ({ ...a, created_at: Number(a.created_at) })),
       level: levelInfo,
       levels: LEVELS,
       milestones: Object.entries(REF_MILESTONES).map(([target, reward]) => ({
@@ -154,11 +157,7 @@ export function createServer() {
         referrals: refUsers.length,
         activeReferrals: activeRefs,
         inactiveReferrals: refUsers.length - activeRefs,
-        network: refUsers.slice(0, 20).map((u) => ({
-          name: u.first_name,
-          username: u.username,
-          active: Number(u.last_mine_at || 0) > 0,
-        })),
+        network: refUsers.slice(0, 20).map((u) => ({ name: u.first_name, username: u.username, active: Number(u.last_mine_at || 0) > 0 })),
         canMine: now >= nextMineAt,
         secondsUntilNextMine: Math.max(0, nextMineAt - now),
       },
@@ -170,14 +169,8 @@ export function createServer() {
     const target = Number(req.params.target);
     const reward = REF_MILESTONES[target];
     if (!reward) return res.status(404).json({ error: "Milestone not found" });
-
-    const activeRow = await queryOne<{ total: number }>(
-      "SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1 AND last_mine_at > 0",
-      [uid]
-    );
-    if ((activeRow?.total ?? 0) < target) {
-      return res.status(400).json({ error: "Not enough active referrals yet" });
-    }
+    const activeRow = await queryOne<{ total: number }>("SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1 AND last_mine_at > 0", [uid]);
+    if ((activeRow?.total ?? 0) < target) return res.status(400).json({ error: "Not enough active referrals yet" });
     const taskId = `ref_m_${target}`;
     const existing = await queryOne("SELECT 1 FROM user_tasks WHERE telegram_id = $1 AND task_id = $2", [uid, taskId]);
     if (existing) return res.status(400).json({ error: "Already claimed" });
@@ -186,18 +179,10 @@ export function createServer() {
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
-      await client.query(
-        "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, 'once')",
-        [uid, taskId, Math.floor(Date.now() / 1000)]
-      );
+      await client.query("INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, 'once')", [uid, taskId, Math.floor(Date.now() / 1000)]);
       await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [reward, uid]);
       await client.query("COMMIT");
-    } catch (e) {
-      await client.query("ROLLBACK");
-      throw e;
-    } finally {
-      client.release();
-    }
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
     res.json({ claimed: true, reward });
   });
 
@@ -233,7 +218,6 @@ export function createServer() {
     const uid = req.telegramUser!.id;
     const task = await queryOne<any>("SELECT * FROM tasks WHERE id = $1", [req.params.id]);
     if (!task) return res.status(404).json({ error: "Task not found" });
-
     if (task.verify_telegram || task.id === "join_channel") {
       const channel = extractTaskChannel(task);
       if (channel && !(await isUserInChannel(uid, channel))) {
@@ -244,7 +228,6 @@ export function createServer() {
     const dayKey = task.type === "daily" ? today : "once";
     const existing = await queryOne("SELECT 1 FROM user_tasks WHERE telegram_id = $1 AND task_id = $2 AND day_key = $3", [uid, task.id, dayKey]);
     if (existing) return res.status(400).json({ error: "Task already claimed" });
-
     await dbReady;
     const client = await pool.connect();
     try {
@@ -252,12 +235,7 @@ export function createServer() {
       await client.query("INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, $4)", [uid, task.id, Math.floor(Date.now() / 1000), dayKey]);
       await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [task.reward, uid]);
       await client.query("COMMIT");
-    } catch (e) {
-      await client.query("ROLLBACK");
-      throw e;
-    } finally {
-      client.release();
-    }
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
     res.json({ claimed: true, reward: task.reward });
   });
 
@@ -306,4 +284,4 @@ export function createServer() {
   });
 
   return app;
-       }
+  }
