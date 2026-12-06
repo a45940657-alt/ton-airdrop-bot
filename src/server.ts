@@ -126,15 +126,18 @@ export function createServer() {
     const botUsername = await getBotUsername();
     const now = Math.floor(Date.now() / 1000);
     const balance = Number(user.balance || 0);
-    const nextMineAt = Number(user.last_mine_at || 0) + config.miningCooldownSeconds;
+    const cool = config.miningCooldownSeconds;
+    const lastMine = Number(user.last_mine_at || 0);
+    const elapsed = lastMine > 0 ? Math.min(cool, Math.max(0, now - lastMine)) : cool;
     const levelInfo = getLevelInfo(balance, config.miningReward);
+    const minedNow = Math.floor((elapsed / cool) * levelInfo.reward);
 
     res.json({
       tokenName: config.tokenName,
       tokenSymbol: config.tokenSymbol,
       baseReward: config.miningReward,
       miningReward: levelInfo.reward,
-      miningCooldownSeconds: config.miningCooldownSeconds,
+      miningCooldownSeconds: cool,
       referralBonusInviter: config.referralBonusInviter,
       referralBonusInvitee: config.referralBonusInvitee,
       verifyBonus: VERIFY_BONUS,
@@ -158,8 +161,10 @@ export function createServer() {
         activeReferrals: activeRefs,
         inactiveReferrals: refUsers.length - activeRefs,
         network: refUsers.slice(0, 20).map((u) => ({ name: u.first_name, username: u.username, active: Number(u.last_mine_at || 0) > 0 })),
-        canMine: now >= nextMineAt,
-        secondsUntilNextMine: Math.max(0, nextMineAt - now),
+        elapsedSeconds: elapsed,
+        minedNow,
+        canMine: minedNow >= 1,
+        secondsUntilNextMine: Math.max(0, cool - elapsed),
       },
     });
   });
@@ -191,12 +196,17 @@ export function createServer() {
     const now = Math.floor(Date.now() / 1000);
     const user = await queryOne<{ last_mine_at: number; balance: number }>("SELECT last_mine_at, balance FROM users WHERE telegram_id = $1", [uid]);
     const balance = Number(user?.balance || 0);
-    const nextMineAt = Number(user?.last_mine_at || 0) + config.miningCooldownSeconds;
-    if (now < nextMineAt) return res.status(429).json({ error: "Mining cooldown active", secondsRemaining: nextMineAt - now });
+    const cool = config.miningCooldownSeconds;
+    const lastMine = Number(user?.last_mine_at || 0);
+    const elapsed = lastMine > 0 ? Math.min(cool, Math.max(0, now - lastMine)) : cool;
     const levelInfo = getLevelInfo(balance, config.miningReward);
-    const newBalance = balance + levelInfo.reward;
+    const reward = Math.floor((elapsed / cool) * levelInfo.reward);
+    if (reward < 1) {
+      return res.status(429).json({ error: "ينتظر التعدين تجميع 1 نقطة على الأقل" });
+    }
+    const newBalance = balance + reward;
     await execute("UPDATE users SET balance = $1, last_mine_at = $2 WHERE telegram_id = $3", [newBalance, now, uid]);
-    res.json({ reward: levelInfo.reward, balance: newBalance, secondsUntilNextMine: config.miningCooldownSeconds, level: getLevelInfo(newBalance, config.miningReward) });
+    res.json({ reward, balance: newBalance, secondsUntilNextMine: cool, level: getLevelInfo(newBalance, config.miningReward) });
   });
 
   app.get("/api/tasks", async (req, res) => {
@@ -284,4 +294,4 @@ export function createServer() {
   });
 
   return app;
-    }
+}
