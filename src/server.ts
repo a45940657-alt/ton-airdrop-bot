@@ -20,24 +20,24 @@ const REF_MILESTONES: Record<number, number> = { 50: 1000, 100: 2500, 250: 5000,
 const LEVELS = [
   { level: 1, min: 0, mult: 1 },
   { level: 2, min: 500, mult: 1.2 },
-  { level: 3, min: 1000, mult: 1.4 },
-  { level: 4, min: 2000, mult: 1.6 },
+  { level: 3, min: 1200, mult: 1.4 },
+  { level: 4, min: 2200, mult: 1.6 },
   { level: 5, min: 3500, mult: 1.8 },
-  { level: 6, min: 5000, mult: 2 },
-  { level: 7, min: 8000, mult: 2.2 },
-  { level: 8, min: 12000, mult: 2.5 },
-  { level: 9, min: 18000, mult: 2.8 },
-  { level: 10, min: 25000, mult: 3 },
-  { level: 11, min: 35000, mult: 3.5 },
-  { level: 12, min: 50000, mult: 4 },
-  { level: 13, min: 75000, mult: 4.5 },
-  { level: 14, min: 100000, mult: 5 },
-  { level: 15, min: 150000, mult: 5.5 },
-  { level: 16, min: 220000, mult: 6 },
-  { level: 17, min: 320000, mult: 7 },
-  { level: 18, min: 450000, mult: 8 },
-  { level: 19, min: 650000, mult: 9 },
-  { level: 20, min: 1000000, mult: 10 },
+  { level: 6, min: 5200, mult: 2 },
+  { level: 7, min: 7500, mult: 2.2 },
+  { level: 8, min: 10000, mult: 2.5 },
+  { level: 9, min: 14000, mult: 2.8 },
+  { level: 10, min: 19000, mult: 3 },
+  { level: 11, min: 26000, mult: 3.5 },
+  { level: 12, min: 35000, mult: 4 },
+  { level: 13, min: 48000, mult: 4.5 },
+  { level: 14, min: 65000, mult: 5 },
+  { level: 15, min: 85000, mult: 5.5 },
+  { level: 16, min: 110000, mult: 6 },
+  { level: 17, min: 150000, mult: 7 },
+  { level: 18, min: 200000, mult: 8 },
+  { level: 19, min: 270000, mult: 9 },
+  { level: 20, min: 350000, mult: 10 },
 ];
 
 function getLevelInfo(balance: number, baseReward: number) {
@@ -284,4 +284,4 @@ export function createServer() {
   });
 
   return app;
-  }
+    }
