@@ -44,6 +44,16 @@ async function init() {
       day_key TEXT NOT NULL,
       PRIMARY KEY (telegram_id, task_id, day_key)
     );
+    CREATE TABLE IF NOT EXISTS announcements (
+      id SERIAL PRIMARY KEY,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL DEFAULT '',
+      created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT
+    );
+    CREATE TABLE IF NOT EXISTS app_settings (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    );
   `);
 
   const res = await pool.query("SELECT COUNT(*)::int AS c FROM tasks");
@@ -54,6 +64,18 @@ async function init() {
        ON CONFLICT (id) DO NOTHING`
     );
   }
+
+  const ann = await pool.query("SELECT COUNT(*)::int AS c FROM announcements");
+  if (ann.rows[0].c === 0) {
+    await pool.query(
+      `INSERT INTO announcements (title, body)
+       VALUES ('🚀 انطلاق مرحلة التعدين الأولى', 'اجمع نقاط PYRO يومياً، أنجز المهام، ووثّق محفظتك للتأهل لإيردروب الإطلاق على شبكة TON.')`
+    );
+  }
+
+  await pool.query(
+    `INSERT INTO app_settings (key, value) VALUES ('launch_date', '2027-03-01') ON CONFLICT (key) DO NOTHING`
+  );
 }
 
 export const dbReady = init();
@@ -73,4 +95,4 @@ export async function execute(text: string, params: any[] = []): Promise<number>
   await dbReady;
   const res = await pool.query(text, params);
   return res.rowCount ?? 0;
-}
+      }
