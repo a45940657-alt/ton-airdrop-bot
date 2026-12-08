@@ -15,7 +15,7 @@ declare global {
 
 const VERIFY_AMOUNT_NANO = "50000000";
 const VERIFY_BONUS = 100;
-const AD_REWARD = 25;
+const AD_REWARD = 5;
 const AD_DAILY_LIMIT = 10;
 const STREAK_REWARDS = [5, 10, 15, 25, 40, 60, 100];
 const REF_MILESTONES: Record<number, number> = { 50: 1000, 100: 2500, 250: 5000, 500: 10000, 1000: 25000 };
@@ -228,7 +228,7 @@ export function createServer() {
         return res.status(400).json({ error: "Already claimed today" });
       }
       const ins = await client.query(
-        "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, 'daily_checkin', $2, $3) ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
+        "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, 'streak_checkin', $2, $3) ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
         [uid, Math.floor(Date.now() / 1000), today]
       );
       if (ins.rowCount === 0) {
