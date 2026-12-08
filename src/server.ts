@@ -14,7 +14,7 @@ declare global {
 }
 
 const VERIFY_AMOUNT_NANO = "50000000";
-const VERIFY_BONUS = 500;
+const VERIFY_BONUS = 100;
 const AD_REWARD = 25;
 const AD_DAILY_LIMIT = 10;
 const REF_MILESTONES: Record<number, number> = { 50: 1000, 100: 2500, 250: 5000, 500: 10000, 1000: 25000 };
@@ -342,4 +342,4 @@ export function createServer() {
   });
 
   return app;
-   }
+                      }
