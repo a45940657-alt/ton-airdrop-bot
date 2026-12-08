@@ -17,6 +17,7 @@ const VERIFY_AMOUNT_NANO = "50000000";
 const VERIFY_BONUS = 100;
 const AD_REWARD = 25;
 const AD_DAILY_LIMIT = 10;
+const STREAK_REWARDS = [5, 10, 15, 25, 40, 60, 100];
 const REF_MILESTONES: Record<number, number> = { 50: 1000, 100: 2500, 250: 5000, 500: 10000, 1000: 25000 };
 
 const LEVELS = [
@@ -44,6 +45,33 @@ const LEVELS = [
 
 const wrap = (fn: (req: Request, res: Response, next: NextFunction) => Promise<any>) =>
   (req: Request, res: Response, next: NextFunction) => Promise.resolve(fn(req, res, next)).catch(next);
+
+let streakColsReady = false;
+async function ensureStreakCols() {
+  if (streakColsReady) return;
+  await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_streak INTEGER DEFAULT 0");
+  await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_checkin_day TEXT");
+  streakColsReady = true;
+}
+
+function getCheckinInfo(user: any) {
+  const today = new Date().toISOString().slice(0, 10);
+  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
+  const last = user?.last_checkin_day || "";
+  const rawStreak = Number(user?.checkin_streak || 0);
+  const claimedToday = last === today;
+  let streak = 0;
+  if (claimedToday) streak = Math.min(7, Math.max(1, rawStreak));
+  else if (last === yesterday) streak = rawStreak >= 7 ? 0 : rawStreak;
+  const nextDay = claimedToday ? streak : streak + 1;
+  return {
+    streak,
+    claimedToday,
+    nextDay,
+    nextReward: STREAK_REWARDS[nextDay - 1] || STREAK_REWARDS[0],
+    rewards: STREAK_REWARDS,
+  };
+}
 
 function getLevelInfo(balance: number, baseReward: number) {
   let idx = 0;
@@ -108,6 +136,7 @@ export function createServer() {
     const user = verifyTelegramInitData(initData, config.botToken);
     if (!user) return res.status(401).json({ error: "Unauthorized Telegram session" });
     req.telegramUser = user;
+    await ensureStreakCols();
     await execute(
       `INSERT INTO users (telegram_id, username, first_name) VALUES ($1, $2, $3) ON CONFLICT (telegram_id) DO NOTHING`,
       [user.id, user.username || null, user.first_name || "مستخدم"]
@@ -159,6 +188,7 @@ export function createServer() {
       announcements: announcements.map((a) => ({ ...a, created_at: Number(a.created_at) })),
       level: levelInfo,
       levels: LEVELS,
+      checkin: getCheckinInfo(user),
       milestones: Object.entries(REF_MILESTONES).map(([target, reward]) => ({
         target: Number(target),
         reward,
@@ -181,6 +211,42 @@ export function createServer() {
         secondsUntilNextMine: Math.max(0, cool - elapsed),
       },
     });
+  }));
+
+  app.post("/api/checkin", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const today = new Date().toISOString().slice(0, 10);
+    await dbReady;
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const uRes = await client.query("SELECT checkin_streak, last_checkin_day FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
+      const user = uRes.rows[0];
+      const info = getCheckinInfo(user);
+      if (info.claimedToday) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "Already claimed today" });
+      }
+      const ins = await client.query(
+        "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, 'daily_checkin', $2, $3) ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
+        [uid, Math.floor(Date.now() / 1000), today]
+      );
+      if (ins.rowCount === 0) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "Already claimed today" });
+      }
+      await client.query(
+        "UPDATE users SET balance = balance + $1, checkin_streak = $2, last_checkin_day = $3 WHERE telegram_id = $4",
+        [info.nextReward, info.nextDay, today, uid]
+      );
+      await client.query("COMMIT");
+      res.json({ claimed: true, day: info.nextDay, reward: info.nextReward });
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
   }));
 
   app.post("/api/ads/claim", wrap(async (req, res) => {
@@ -342,4 +408,4 @@ export function createServer() {
   });
 
   return app;
-                      }
+  }
