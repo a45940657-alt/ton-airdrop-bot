@@ -18,7 +18,7 @@ const VERIFY_BONUS = 100;
 const AD_REWARD = 5;
 const AD_DAILY_LIMIT = 10;
 const STREAK_REWARDS = [5, 10, 15, 25, 40, 60, 100];
-const REF_MILESTONES: Record<number, number> = { 50: 1000, 100: 2500, 250: 5000, 500: 10000, 1000: 25000 };
+const REF_MILESTONES: Record<number, number> = { 50: 300, 100: 650, 250: 1500, 500: 3500, 1000: 7500 };
 
 const LEVELS = [
   { level: 1, min: 0, mult: 1 },
@@ -148,11 +148,12 @@ export function createServer() {
     const uid = req.telegramUser!.id;
     const today = new Date().toISOString().slice(0, 10);
     const user = await queryOne<any>("SELECT * FROM users WHERE telegram_id = $1", [uid]);
-    const refUsers = await query<{ first_name: string; username: string | null; last_mine_at: number }>(
-      "SELECT first_name, username, last_mine_at FROM users WHERE referrer_id = $1 ORDER BY created_at DESC LIMIT 50",
+    const refUsers = await query<{ first_name: string; username: string | null; ton_wallet: string | null }>(
+      "SELECT first_name, username, ton_wallet FROM users WHERE referrer_id = $1 ORDER BY created_at DESC LIMIT 50",
       [uid]
     );
-    const activeRefs = refUsers.filter((u) => Number(u.last_mine_at || 0) > 0).length;
+    const hasWallet = (u: { ton_wallet: string | null }) => Boolean(u.ton_wallet && String(u.ton_wallet).trim());
+    const activeRefs = refUsers.filter(hasWallet).length;
     const claimedM = await query<{ task_id: string }>("SELECT task_id FROM user_tasks WHERE telegram_id = $1 AND task_id LIKE 'ref_m_%'", [uid]);
     const adRow = await queryOne<{ total: number }>(
       "SELECT COUNT(*)::int AS total FROM user_tasks WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'ad_%'",
@@ -204,7 +205,7 @@ export function createServer() {
         activeReferrals: activeRefs,
         inactiveReferrals: refUsers.length - activeRefs,
         adsWatchedToday: adRow?.total ?? 0,
-        network: refUsers.slice(0, 20).map((u) => ({ name: u.first_name, username: u.username, active: Number(u.last_mine_at || 0) > 0 })),
+        network: refUsers.slice(0, 20).map((u) => ({ name: u.first_name, username: u.username, active: hasWallet(u) })),
         elapsedSeconds: elapsed,
         minedNow,
         canMine: minedNow >= 1,
@@ -280,7 +281,10 @@ export function createServer() {
     const target = Number(req.params.target);
     const reward = REF_MILESTONES[target];
     if (!reward) return res.status(404).json({ error: "Milestone not found" });
-    const activeRow = await queryOne<{ total: number }>("SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1 AND last_mine_at > 0", [uid]);
+    const activeRow = await queryOne<{ total: number }>(
+      "SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1 AND ton_wallet IS NOT NULL AND ton_wallet <> ''",
+      [uid]
+    );
     if ((activeRow?.total ?? 0) < target) return res.status(400).json({ error: "Not enough active referrals yet" });
     const taskId = `ref_m_${target}`;
 
@@ -362,7 +366,25 @@ export function createServer() {
     const uid = req.telegramUser!.id;
     const { address } = req.body as { address?: string };
     if (!address) return res.status(400).json({ error: "Missing wallet address" });
-    await execute("UPDATE users SET ton_wallet = $1 WHERE telegram_id = $2", [address, uid]);
+    await dbReady;
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const uRes = await client.query("SELECT referrer_id, ton_wallet FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
+      const u = uRes.rows[0];
+      const isFirstWallet = !u?.ton_wallet || !String(u.ton_wallet).trim();
+      await client.query("UPDATE users SET ton_wallet = $1 WHERE telegram_id = $2", [address, uid]);
+      if (isFirstWallet && u?.referrer_id) {
+        const ins = await client.query(
+          "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, 'once') ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
+          [Number(u.referrer_id), `ref_w_${uid}`, Math.floor(Date.now() / 1000)]
+        );
+        if (ins.rowCount && ins.rowCount > 0) {
+          await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [config.referralBonusInviter, Number(u.referrer_id)]);
+        }
+      }
+      await client.query("COMMIT");
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
     res.json({ saved: true, address });
   }));
 
@@ -408,4 +430,4 @@ export function createServer() {
   });
 
   return app;
-  }
+              }
