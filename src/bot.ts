@@ -1,6 +1,6 @@
 import { Bot, InlineKeyboard } from "grammy";
 import { config } from "./config";
-import { execute, query, queryOne } from "./db";
+import { execute, pool, query, queryOne } from "./db";
 
 function escapeHtml(text: string) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -76,6 +76,77 @@ export function createBot() {
         `رابط الإحالة الخاص بك:\n<code>${link}</code>`,
       { parse_mode: "HTML" }
     );
+  });
+
+  bot.callbackQuery(/^w_(paid|reject)_(\d+)$/, async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) {
+      return ctx.answerCallbackQuery({ text: "⛔ للمشرف فقط", show_alert: true });
+    }
+    const action = ctx.match[1];
+    const wid = Number(ctx.match[2]);
+    const now = Math.floor(Date.now() / 1000);
+    const client = await pool.connect();
+    let uid = 0;
+    let amount = 0;
+    try {
+      await client.query("BEGIN");
+      const res = await client.query(
+        "SELECT id, telegram_id, amount, status FROM withdrawals WHERE id = $1 FOR UPDATE",
+        [wid]
+      );
+      const row = res.rows[0];
+      if (!row || row.status !== "pending") {
+        await client.query("ROLLBACK");
+        return ctx.answerCallbackQuery({ text: "تمت معالجة هذا الطلب مسبقاً", show_alert: true });
+      }
+      uid = Number(row.telegram_id);
+      amount = Number(row.amount);
+      if (action === "paid") {
+        await client.query("UPDATE withdrawals SET status = 'paid', processed_at = $1 WHERE id = $2", [now, wid]);
+      } else {
+        await client.query("UPDATE withdrawals SET status = 'rejected', processed_at = $1 WHERE id = $2", [now, wid]);
+        await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [amount, uid]);
+      }
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
+
+    await ctx.answerCallbackQuery({ text: action === "paid" ? "✅ تم تأكيد الدفع" : "❌ تم الرفض وإرجاع الرصيد" });
+    const oldText = ctx.callbackQuery.message?.text || "";
+    const statusLine = action === "paid" ? "\n\n✅ تم تأكيد الدفع" : "\n\n❌ تم الرفض وإرجاع الرصيد";
+    try {
+      await ctx.editMessageText(escapeHtml(oldText) + statusLine, { parse_mode: "HTML" });
+    } catch {}
+    try {
+      const userMsg =
+        action === "paid"
+          ? `✅ تم تنفيذ طلب السحب #${wid} وإرسال <b>${amount.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b> إلى محفظتك!`
+          : `❌ تم رفض طلب السحب #${wid} وإرجاع <b>${amount.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b> إلى رصيدك.`;
+      await ctx.api.sendMessage(uid, userMsg, { parse_mode: "HTML" });
+    } catch {}
+  });
+
+  bot.command("withdraws", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
+    const rows = await query<{ id: number; telegram_id: string; wallet_address: string; amount: number }>(
+      "SELECT id, telegram_id, wallet_address, amount FROM withdrawals WHERE status = 'pending' ORDER BY id ASC LIMIT 10"
+    );
+    if (!rows.length) return ctx.reply("📭 لا توجد طلبات سحب معلّقة حالياً.");
+    for (const r of rows) {
+      const kb = new InlineKeyboard()
+        .text("✅ تم الدفع", `w_paid_${r.id}`)
+        .text("❌ رفض وإرجاع", `w_reject_${r.id}`);
+      await ctx.reply(
+        `💸 <b>طلب #${r.id}</b> — <b>${Number(r.amount).toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>\n` +
+          `👤 ID: <code>${escapeHtml(String(r.telegram_id))}</code>\n` +
+          `👛 <code>${escapeHtml(r.wallet_address)}</code>`,
+        { parse_mode: "HTML", reply_markup: kb }
+      );
+    }
   });
 
   bot.command("myid", async (ctx) => {
@@ -184,4 +255,4 @@ export function createBot() {
   });
 
   return bot;
-              }
+    }
