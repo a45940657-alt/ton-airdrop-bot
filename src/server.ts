@@ -491,9 +491,11 @@ export function createServer() {
     if (!address) return res.status(400).json({ error: "Missing wallet address" });
     await dbReady;
     const client = await pool.connect();
+    let rewardedReferrerId: number | null = null;
+    let inviteeName = "صديقك";
     try {
       await client.query("BEGIN");
-      const uRes = await client.query("SELECT referrer_id, ton_wallet FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
+      const uRes = await client.query("SELECT referrer_id, ton_wallet, first_name FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
       const u = uRes.rows[0];
       const isFirstWallet = !u?.ton_wallet || !String(u.ton_wallet).trim();
       await client.query("UPDATE users SET ton_wallet = $1 WHERE telegram_id = $2", [address, uid]);
@@ -504,10 +506,23 @@ export function createServer() {
         );
         if (ins.rowCount && ins.rowCount > 0) {
           await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [config.referralBonusInviter, Number(u.referrer_id)]);
+          rewardedReferrerId = Number(u.referrer_id);
+          inviteeName = u.first_name || "صديقك";
         }
       }
       await client.query("COMMIT");
     } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+    if (rewardedReferrerId) {
+      fetch(`https://api.telegram.org/bot${config.botToken}/sendMessage`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          chat_id: rewardedReferrerId,
+          text: `✅ <b>أصبحت إحالتك نشطة!</b>\nقام <b>${escapeHtml(inviteeName)}</b> بربط محفظته على شبكة TON.\n🎁 تم إضافة <b>+${config.referralBonusInviter} ${escapeHtml(config.tokenSymbol)}</b> إلى رصيدك!`,
+          parse_mode: "HTML",
+        }),
+      }).catch(() => {});
+    }
     res.json({ saved: true, address });
   }));
 
@@ -553,4 +568,4 @@ export function createServer() {
   });
 
   return app;
-    }
+   }
