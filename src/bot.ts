@@ -31,11 +31,21 @@ export function createBot() {
     const existing = await queryOne("SELECT telegram_id FROM users WHERE telegram_id = $1", [user.id]);
     if (!existing) {
       const initialBalance = referrerId ? config.referralBonusInvitee : 0;
-      await execute(
+      const inserted = await execute(
         `INSERT INTO users (telegram_id, username, first_name, balance, referrer_id)
          VALUES ($1, $2, $3, $4, $5) ON CONFLICT (telegram_id) DO NOTHING`,
         [user.id, user.username || null, user.first_name || "مستخدم", initialBalance, referrerId]
       );
+      if (inserted > 0 && referrerId) {
+        const refName = escapeHtml(user.first_name || "مستخدم");
+        const refTag = user.username ? ` (@${escapeHtml(user.username)})` : "";
+        ctx.api.sendMessage(
+          referrerId,
+          `🎉 <b>إحالة جديدة!</b>\nانضم <b>${refName}</b>${refTag} إلى البوت عبر رابط الإحالة الخاص بك.\n` +
+            `💡 ستحصل على <b>+${config.referralBonusInviter} ${escapeHtml(config.tokenSymbol)}</b> فور قيامه بربط محفظة TON.`,
+          { parse_mode: "HTML" }
+        ).catch(() => {});
+      }
     }
 
     const channelUrl =
