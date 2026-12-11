@@ -17,6 +17,8 @@ const VERIFY_AMOUNT_NANO = "50000000";
 const VERIFY_BONUS = 100;
 const AD_REWARD = 5;
 const AD_DAILY_LIMIT = 10;
+const MIN_WITHDRAW = 10000;
+const TOKEN_CONTRACT = process.env.JETTON_MASTER_ADDRESS || "EQC3EbQyeUPx0zpS4W_bGNR333kUpg7Sw8-gwgpzOUMVXXDx";
 const STREAK_REWARDS = [5, 10, 15, 25, 40, 60, 100];
 const REF_MILESTONES: Record<number, number> = { 50: 300, 100: 650, 250: 1500, 500: 3500, 1000: 7500 };
 
@@ -46,12 +48,21 @@ const LEVELS = [
 const wrap = (fn: (req: Request, res: Response, next: NextFunction) => Promise<any>) =>
   (req: Request, res: Response, next: NextFunction) => Promise.resolve(fn(req, res, next)).catch(next);
 
-let streakColsReady = false;
-async function ensureStreakCols() {
-  if (streakColsReady) return;
+let schemaReady = false;
+async function ensureExtraSchema() {
+  if (schemaReady) return;
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_streak INTEGER DEFAULT 0");
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_checkin_day TEXT");
-  streakColsReady = true;
+  await execute(`CREATE TABLE IF NOT EXISTS withdrawals (
+    id SERIAL PRIMARY KEY,
+    telegram_id BIGINT NOT NULL,
+    wallet_address TEXT NOT NULL,
+    amount INTEGER NOT NULL,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at BIGINT NOT NULL,
+    processed_at BIGINT
+  )`);
+  schemaReady = true;
 }
 
 function getCheckinInfo(user: any) {
@@ -90,6 +101,40 @@ async function getBotUsername(): Promise<string> {
     if (d.ok && d.result?.username) cachedBotUsername = d.result.username;
   } catch {}
   return cachedBotUsername;
+}
+
+function escapeHtml(text: string) {
+  return String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+async function notifyAdminWithdraw(w: { id: number; uid: number; name: string; username?: string | null; wallet: string; amount: number }) {
+  const adminId = (process.env.ADMIN_TELEGRAM_ID || "").trim();
+  if (!adminId) return;
+  const userTag = w.username ? `@${escapeHtml(w.username)}` : `ID: ${w.uid}`;
+  const text =
+    `💸 <b>طلب سحب جديد #${w.id}</b>\n\n` +
+    `👤 المستخدم: ${escapeHtml(w.name)} (${userTag})\n` +
+    `💰 الكمية: <b>${w.amount.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>\n` +
+    `👛 المحفظة:\n<code>${escapeHtml(w.wallet)}</code>`;
+  try {
+    await fetch(`https://api.telegram.org/bot${config.botToken}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: adminId,
+        text,
+        parse_mode: "HTML",
+        reply_markup: {
+          inline_keyboard: [[
+            { text: "✅ تم الدفع", callback_data: `w_paid_${w.id}` },
+            { text: "❌ رفض وإرجاع", callback_data: `w_reject_${w.id}` },
+          ]],
+        },
+      }),
+    });
+  } catch (e) {
+    console.error("Admin withdraw notify error:", e);
+  }
 }
 
 function verifyTelegramInitData(initData: string, botToken: string) {
@@ -136,7 +181,7 @@ export function createServer() {
     const user = verifyTelegramInitData(initData, config.botToken);
     if (!user) return res.status(401).json({ error: "Unauthorized Telegram session" });
     req.telegramUser = user;
-    await ensureStreakCols();
+    await ensureExtraSchema();
     await execute(
       `INSERT INTO users (telegram_id, username, first_name) VALUES ($1, $2, $3) ON CONFLICT (telegram_id) DO NOTHING`,
       [user.id, user.username || null, user.first_name || "مستخدم"]
@@ -162,6 +207,16 @@ export function createServer() {
     const announcements = await query<{ id: number; title: string; body: string; created_at: number }>(
       "SELECT id, title, body, created_at FROM announcements ORDER BY id DESC LIMIT 15"
     );
+    const withdrawRows = await query<{ id: number; amount: number; status: string; wallet_address: string; created_at: number }>(
+      "SELECT id, amount, status, wallet_address, created_at FROM withdrawals WHERE telegram_id = $1 ORDER BY id DESC LIMIT 10",
+      [uid]
+    );
+    const wSumRow = await queryOne<{ paid: number; pending: number }>(
+      `SELECT COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0)::int AS paid,
+              COALESCE(SUM(amount) FILTER (WHERE status = 'pending'), 0)::int AS pending
+       FROM withdrawals WHERE telegram_id = $1`,
+      [uid]
+    );
     const launchRow = await queryOne<{ value: string }>("SELECT value FROM app_settings WHERE key = 'launch_date'");
     const botUsername = await getBotUsername();
     const now = Math.floor(Date.now() / 1000);
@@ -175,6 +230,8 @@ export function createServer() {
     res.json({
       tokenName: config.tokenName,
       tokenSymbol: config.tokenSymbol,
+      tokenContract: TOKEN_CONTRACT,
+      minWithdraw: MIN_WITHDRAW,
       baseReward: config.miningReward,
       miningReward: levelInfo.reward,
       miningCooldownSeconds: cool,
@@ -201,6 +258,9 @@ export function createServer() {
         balance,
         tonWallet: user.ton_wallet,
         isVerified: Boolean(user.is_verified),
+        totalWithdrawn: wSumRow?.paid ?? 0,
+        pendingWithdrawn: wSumRow?.pending ?? 0,
+        withdrawals: withdrawRows.map((w) => ({ ...w, created_at: Number(w.created_at) })),
         referrals: refUsers.length,
         activeReferrals: activeRefs,
         inactiveReferrals: refUsers.length - activeRefs,
@@ -212,6 +272,69 @@ export function createServer() {
         secondsUntilNextMine: Math.max(0, cool - elapsed),
       },
     });
+  }));
+
+  app.post("/api/withdraw", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const reqAmountRaw = Number((req.body as { amount?: number })?.amount);
+    await dbReady;
+    const client = await pool.connect();
+    let createdId = 0;
+    let finalAmount = 0;
+    let wallet = "";
+    let userName = "مستخدم";
+    let username: string | null = null;
+    try {
+      await client.query("BEGIN");
+      const uRes = await client.query(
+        "SELECT balance, is_verified, ton_wallet, first_name, username FROM users WHERE telegram_id = $1 FOR UPDATE",
+        [uid]
+      );
+      const u = uRes.rows[0];
+      if (!u || !u.is_verified) {
+        await client.query("ROLLBACK");
+        return res.status(403).json({ error: "السحب متاح للمحافظ الموثّقة فقط" });
+      }
+      wallet = String(u.ton_wallet || "").trim();
+      if (!wallet) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "يرجى ربط محفظة TON أولاً" });
+      }
+      const pendRes = await client.query(
+        "SELECT id FROM withdrawals WHERE telegram_id = $1 AND status = 'pending' LIMIT 1",
+        [uid]
+      );
+      if (pendRes.rowCount && pendRes.rowCount > 0) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "لديك طلب سحب قيد المراجعة بالفعل" });
+      }
+      const balance = Math.floor(Number(u.balance || 0));
+      finalAmount = Number.isFinite(reqAmountRaw) && reqAmountRaw > 0 ? Math.floor(reqAmountRaw) : balance;
+      if (finalAmount < MIN_WITHDRAW) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: `الحد الأدنى للسحب هو ${MIN_WITHDRAW.toLocaleString()} ${config.tokenSymbol}` });
+      }
+      if (finalAmount > balance) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "الرصيد غير كافٍ" });
+      }
+      await client.query("UPDATE users SET balance = balance - $1 WHERE telegram_id = $2", [finalAmount, uid]);
+      const ins = await client.query(
+        "INSERT INTO withdrawals (telegram_id, wallet_address, amount, status, created_at) VALUES ($1, $2, $3, 'pending', $4) RETURNING id",
+        [uid, wallet, finalAmount, Math.floor(Date.now() / 1000)]
+      );
+      createdId = Number(ins.rows[0].id);
+      userName = u.first_name || "مستخدم";
+      username = u.username || null;
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
+    await notifyAdminWithdraw({ id: createdId, uid, name: userName, username, wallet, amount: finalAmount });
+    res.json({ requested: true, id: createdId, amount: finalAmount, status: "pending" });
   }));
 
   app.post("/api/checkin", wrap(async (req, res) => {
@@ -430,4 +553,4 @@ export function createServer() {
   });
 
   return app;
-              }
+    }
