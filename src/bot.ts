@@ -36,12 +36,6 @@ export function createBot() {
          VALUES ($1, $2, $3, $4, $5) ON CONFLICT (telegram_id) DO NOTHING`,
         [user.id, user.username || null, user.first_name || "مستخدم", initialBalance, referrerId]
       );
-      if (referrerId) {
-        await execute("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [
-          config.referralBonusInviter,
-          referrerId,
-        ]);
-      }
     }
 
     const channelUrl =
@@ -72,13 +66,13 @@ export function createBot() {
     const botInfo = await ctx.api.getMe();
     const link = `https://t.me/${botInfo.username}?start=ref_${ctx.from.id}`;
     const countRow = await queryOne<{ total: number }>(
-      "SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1",
+      "SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1 AND ton_wallet IS NOT NULL AND ton_wallet <> ''",
       [ctx.from.id]
     );
     await ctx.answerCallbackQuery();
     await ctx.reply(
-      `👥 عدد أصدقائك المدعوين: <b>${countRow?.total ?? 0}</b>\n` +
-        `🎁 تحصل على <b>${config.referralBonusInviter} ${escapeHtml(config.tokenSymbol)}</b> لكل صديق!\n\n` +
+      `👥 عدد إحالاتك النشطة (ربطت المحفظة): <b>${countRow?.total ?? 0}</b>\n` +
+        `🎁 تحصل على <b>${config.referralBonusInviter} ${escapeHtml(config.tokenSymbol)}</b> لكل صديق يربط محفظته!\n\n` +
         `رابط الإحالة الخاص بك:\n<code>${link}</code>`,
       { parse_mode: "HTML" }
     );
