@@ -16,7 +16,7 @@ declare global {
 const VERIFY_AMOUNT_NANO = "50000000";
 const VERIFY_BONUS = 100;
 const REF_VERIFY_BONUS = 100;
-const AD_REWARD = 5;
+const AD_REWARD = 10;
 const AD_DAILY_LIMIT = 10;
 const MIN_WITHDRAW = 3000;
 const TOKEN_CONTRACT = process.env.JETTON_MASTER_ADDRESS || "EQC3EbQyeUPx0zpS4W_bGNR333kUpg7Sw8-gwgpzOUMVXXDx";
@@ -38,25 +38,25 @@ const SHOP_PACKS = [
 
 const LEVELS = [
   { level: 1, min: 0, mult: 1 },
-  { level: 2, min: 500, mult: 1.2 },
-  { level: 3, min: 1200, mult: 1.4 },
-  { level: 4, min: 2200, mult: 1.6 },
-  { level: 5, min: 3500, mult: 1.8 },
-  { level: 6, min: 5200, mult: 2 },
-  { level: 7, min: 7500, mult: 2.2 },
-  { level: 8, min: 10000, mult: 2.5 },
-  { level: 9, min: 14000, mult: 2.8 },
-  { level: 10, min: 19000, mult: 3 },
-  { level: 11, min: 26000, mult: 3.5 },
-  { level: 12, min: 35000, mult: 4 },
-  { level: 13, min: 48000, mult: 4.5 },
-  { level: 14, min: 65000, mult: 5 },
-  { level: 15, min: 85000, mult: 5.5 },
-  { level: 16, min: 110000, mult: 6 },
-  { level: 17, min: 150000, mult: 7 },
-  { level: 18, min: 200000, mult: 8 },
-  { level: 19, min: 270000, mult: 9 },
-  { level: 20, min: 350000, mult: 10 },
+  { level: 2, min: 250, mult: 1.15 },
+  { level: 3, min: 600, mult: 1.3 },
+  { level: 4, min: 1100, mult: 1.45 },
+  { level: 5, min: 1800, mult: 1.6 },
+  { level: 6, min: 3000, mult: 1.8 },
+  { level: 7, min: 5000, mult: 2 },
+  { level: 8, min: 7500, mult: 2.2 },
+  { level: 9, min: 10500, mult: 2.4 },
+  { level: 10, min: 14500, mult: 2.6 },
+  { level: 11, min: 19000, mult: 2.8 },
+  { level: 12, min: 25000, mult: 3 },
+  { level: 13, min: 33000, mult: 3.25 },
+  { level: 14, min: 43000, mult: 3.5 },
+  { level: 15, min: 55000, mult: 3.75 },
+  { level: 16, min: 70000, mult: 4 },
+  { level: 17, min: 85000, mult: 4.25 },
+  { level: 18, min: 105000, mult: 4.5 },
+  { level: 19, min: 125000, mult: 4.75 },
+  { level: 20, min: 150000, mult: 5 },
 ];
 
 const wrap = (fn: (req: Request, res: Response, next: NextFunction) => Promise<any>) =>
