@@ -13,7 +13,7 @@ declare global {
   }
 }
 
-const VERIFY_AMOUNT_NANO = "100000000";
+const VERIFY_AMOUNT_NANO = "50000000";
 const VERIFY_BONUS = 100;
 const REF_VERIFY_BONUS = 100;
 const AD_REWARD = 5;
@@ -286,7 +286,7 @@ export function createServer() {
       tokenSymbol: config.tokenSymbol,
       tokenContract: TOKEN_CONTRACT,
       minWithdraw: MIN_WITHDRAW,
-      verifyTon: "0.1",
+      verifyTon: "0.05",
       baseReward: config.miningReward,
       miningReward: levelInfo.reward,
       miningCooldownSeconds: cool,
