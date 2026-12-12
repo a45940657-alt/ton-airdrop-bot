@@ -24,16 +24,16 @@ const STREAK_REWARDS = [5, 10, 15, 25, 40, 60, 100];
 const REF_MILESTONES: Record<number, number> = { 50: 300, 100: 650, 250: 1500, 500: 3500, 1000: 7500 };
 
 const SHOP_PACKS = [
-  { id: "p1", ton: 0.5, nano: "500000000", pyro: 350, tier: "bronze" },
-  { id: "p2", ton: 1, nano: "1000000000", pyro: 750, tier: "bronze" },
-  { id: "p3", ton: 2, nano: "2000000000", pyro: 1550, tier: "silver" },
-  { id: "p4", ton: 5, nano: "5000000000", pyro: 4000, tier: "silver" },
-  { id: "p5", ton: 10, nano: "10000000000", pyro: 8200, tier: "gold" },
-  { id: "p6", ton: 15, nano: "15000000000", pyro: 12500, tier: "gold" },
-  { id: "p7", ton: 25, nano: "25000000000", pyro: 21250, tier: "ruby" },
-  { id: "p8", ton: 50, nano: "50000000000", pyro: 43500, tier: "ruby" },
-  { id: "p9", ton: 75, nano: "75000000000", pyro: 67000, tier: "diamond" },
-  { id: "p10", ton: 100, nano: "100000000000", pyro: 92000, tier: "diamond" },
+  { id: "p1", ton: 0.5, nano: "500000000", pyro: 500, tier: "bronze" },
+  { id: "p2", ton: 1, nano: "1000000000", pyro: 1050, tier: "bronze" },
+  { id: "p3", ton: 2, nano: "2000000000", pyro: 2200, tier: "silver" },
+  { id: "p4", ton: 5, nano: "5000000000", pyro: 5750, tier: "silver" },
+  { id: "p5", ton: 10, nano: "10000000000", pyro: 12000, tier: "gold" },
+  { id: "p6", ton: 15, nano: "15000000000", pyro: 18750, tier: "gold" },
+  { id: "p7", ton: 25, nano: "25000000000", pyro: 32500, tier: "ruby" },
+  { id: "p8", ton: 50, nano: "50000000000", pyro: 67500, tier: "ruby" },
+  { id: "p9", ton: 75, nano: "75000000000", pyro: 105000, tier: "diamond" },
+  { id: "p10", ton: 100, nano: "100000000000", pyro: 150000, tier: "diamond" },
 ];
 
 const LEVELS = [
@@ -690,4 +690,4 @@ export function createServer() {
   });
 
   return app;
-   }
+    }
