@@ -13,14 +13,28 @@ declare global {
   }
 }
 
-const VERIFY_AMOUNT_NANO = "50000000";
+const VERIFY_AMOUNT_NANO = "100000000";
 const VERIFY_BONUS = 100;
+const REF_VERIFY_BONUS = 100;
 const AD_REWARD = 5;
 const AD_DAILY_LIMIT = 10;
 const MIN_WITHDRAW = 10000;
 const TOKEN_CONTRACT = process.env.JETTON_MASTER_ADDRESS || "EQC3EbQyeUPx0zpS4W_bGNR333kUpg7Sw8-gwgpzOUMVXXDx";
 const STREAK_REWARDS = [5, 10, 15, 25, 40, 60, 100];
 const REF_MILESTONES: Record<number, number> = { 50: 300, 100: 650, 250: 1500, 500: 3500, 1000: 7500 };
+
+const SHOP_PACKS = [
+  { id: "p1", ton: 0.5, nano: "500000000", pyro: 350, tier: "bronze" },
+  { id: "p2", ton: 1, nano: "1000000000", pyro: 750, tier: "bronze" },
+  { id: "p3", ton: 2, nano: "2000000000", pyro: 1550, tier: "silver" },
+  { id: "p4", ton: 5, nano: "5000000000", pyro: 4000, tier: "silver" },
+  { id: "p5", ton: 10, nano: "10000000000", pyro: 8200, tier: "gold" },
+  { id: "p6", ton: 15, nano: "15000000000", pyro: 12500, tier: "gold" },
+  { id: "p7", ton: 25, nano: "25000000000", pyro: 21250, tier: "ruby" },
+  { id: "p8", ton: 50, nano: "50000000000", pyro: 43500, tier: "ruby" },
+  { id: "p9", ton: 75, nano: "75000000000", pyro: 67000, tier: "diamond" },
+  { id: "p10", ton: 100, nano: "100000000000", pyro: 92000, tier: "diamond" },
+];
 
 const LEVELS = [
   { level: 1, min: 0, mult: 1 },
@@ -62,7 +76,44 @@ async function ensureExtraSchema() {
     created_at BIGINT NOT NULL,
     processed_at BIGINT
   )`);
+  await execute(`CREATE TABLE IF NOT EXISTS shop_orders (
+    id SERIAL PRIMARY KEY,
+    telegram_id BIGINT NOT NULL,
+    pack_id TEXT NOT NULL,
+    ton_amount TEXT NOT NULL,
+    pyro_amount INTEGER NOT NULL,
+    memo TEXT NOT NULL UNIQUE,
+    tx_hash TEXT UNIQUE,
+    status TEXT NOT NULL DEFAULT 'pending',
+    created_at BIGINT NOT NULL,
+    paid_at BIGINT
+  )`);
   schemaReady = true;
+}
+
+const jettonCache = new Map<string, { val: number; exp: number }>();
+async function getWalletPyroBalance(wallet?: string | null): Promise<number> {
+  const w = String(wallet || "").trim();
+  if (!w) return 0;
+  const now = Date.now();
+  const cached = jettonCache.get(w);
+  if (cached && cached.exp > now) return cached.val;
+  try {
+    const url = `https://tonapi.io/v2/accounts/${encodeURIComponent(w)}/jettons/${encodeURIComponent(TOKEN_CONTRACT)}`;
+    const r = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    if (!r.ok) {
+      jettonCache.set(w, { val: cached?.val || 0, exp: now + 30000 });
+      return cached?.val || 0;
+    }
+    const d = (await r.json()) as { balance?: string; jetton?: { decimals?: number } };
+    const dec = Number(d?.jetton?.decimals ?? 9);
+    const val = Math.floor(Number(d?.balance || 0) / Math.pow(10, dec));
+    const safeVal = Number.isFinite(val) && val > 0 ? val : 0;
+    jettonCache.set(w, { val: safeVal, exp: now + 60000 });
+    return safeVal;
+  } catch {
+    return cached?.val || 0;
+  }
 }
 
 function getCheckinInfo(user: any) {
@@ -107,6 +158,15 @@ function escapeHtml(text: string) {
   return String(text || "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+function sendTgMsg(chatId: number | string, text: string, extra: Record<string, any> = {}) {
+  if (!chatId) return;
+  fetch(`https://api.telegram.org/bot${config.botToken}/sendMessage`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chat_id: chatId, text, parse_mode: "HTML", ...extra }),
+  }).catch(() => {});
+}
+
 async function notifyAdminWithdraw(w: { id: number; uid: number; name: string; username?: string | null; wallet: string; amount: number }) {
   const adminId = (process.env.ADMIN_TELEGRAM_ID || "").trim();
   if (!adminId) return;
@@ -116,25 +176,14 @@ async function notifyAdminWithdraw(w: { id: number; uid: number; name: string; u
     `👤 المستخدم: ${escapeHtml(w.name)} (${userTag})\n` +
     `💰 الكمية: <b>${w.amount.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>\n` +
     `👛 المحفظة:\n<code>${escapeHtml(w.wallet)}</code>`;
-  try {
-    await fetch(`https://api.telegram.org/bot${config.botToken}/sendMessage`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: adminId,
-        text,
-        parse_mode: "HTML",
-        reply_markup: {
-          inline_keyboard: [[
-            { text: "✅ تم الدفع", callback_data: `w_paid_${w.id}` },
-            { text: "❌ رفض وإرجاع", callback_data: `w_reject_${w.id}` },
-          ]],
-        },
-      }),
-    });
-  } catch (e) {
-    console.error("Admin withdraw notify error:", e);
-  }
+  sendTgMsg(adminId, text, {
+    reply_markup: {
+      inline_keyboard: [[
+        { text: "✅ تم الدفع", callback_data: `w_paid_${w.id}` },
+        { text: "❌ رفض وإرجاع", callback_data: `w_reject_${w.id}` },
+      ]],
+    },
+  });
 }
 
 function verifyTelegramInitData(initData: string, botToken: string) {
@@ -193,12 +242,13 @@ export function createServer() {
     const uid = req.telegramUser!.id;
     const today = new Date().toISOString().slice(0, 10);
     const user = await queryOne<any>("SELECT * FROM users WHERE telegram_id = $1", [uid]);
-    const refUsers = await query<{ first_name: string; username: string | null; ton_wallet: string | null }>(
-      "SELECT first_name, username, ton_wallet FROM users WHERE referrer_id = $1 ORDER BY created_at DESC LIMIT 50",
+    const refUsers = await query<{ first_name: string; username: string | null; ton_wallet: string | null; is_verified: number }>(
+      "SELECT first_name, username, ton_wallet, is_verified FROM users WHERE referrer_id = $1 ORDER BY created_at DESC LIMIT 50",
       [uid]
     );
     const hasWallet = (u: { ton_wallet: string | null }) => Boolean(u.ton_wallet && String(u.ton_wallet).trim());
     const activeRefs = refUsers.filter(hasWallet).length;
+    const verifiedRefs = refUsers.filter((u) => hasWallet(u) && Boolean(u.is_verified)).length;
     const claimedM = await query<{ task_id: string }>("SELECT task_id FROM user_tasks WHERE telegram_id = $1 AND task_id LIKE 'ref_m_%'", [uid]);
     const adRow = await queryOne<{ total: number }>(
       "SELECT COUNT(*)::int AS total FROM user_tasks WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'ad_%'",
@@ -218,13 +268,17 @@ export function createServer() {
       [uid]
     );
     const launchRow = await queryOne<{ value: string }>("SELECT value FROM app_settings WHERE key = 'launch_date'");
-    const botUsername = await getBotUsername();
+    const [botUsername, walletPyroBalance] = await Promise.all([
+      getBotUsername(),
+      getWalletPyroBalance(user.ton_wallet),
+    ]);
     const now = Math.floor(Date.now() / 1000);
     const balance = Number(user.balance || 0);
+    const levelBalance = balance + walletPyroBalance;
     const cool = config.miningCooldownSeconds;
     const lastMine = Number(user.last_mine_at || 0);
     const elapsed = lastMine > 0 ? Math.min(cool, Math.max(0, now - lastMine)) : cool;
-    const levelInfo = getLevelInfo(balance, config.miningReward);
+    const levelInfo = getLevelInfo(levelBalance, config.miningReward);
     const minedNow = Math.floor((elapsed / cool) * levelInfo.reward);
 
     res.json({
@@ -232,15 +286,18 @@ export function createServer() {
       tokenSymbol: config.tokenSymbol,
       tokenContract: TOKEN_CONTRACT,
       minWithdraw: MIN_WITHDRAW,
+      verifyTon: "0.1",
       baseReward: config.miningReward,
       miningReward: levelInfo.reward,
       miningCooldownSeconds: cool,
       referralBonusInviter: config.referralBonusInviter,
+      referralVerifyBonus: REF_VERIFY_BONUS,
       referralBonusInvitee: config.referralBonusInvitee,
       verifyBonus: VERIFY_BONUS,
       adReward: AD_REWARD,
       adDailyLimit: AD_DAILY_LIMIT,
       adsGramBlockId: (process.env.ADSGRAM_BLOCK_ID || "").trim(),
+      shopPacks: SHOP_PACKS,
       botUsername,
       launchDate: launchRow?.value || "soon",
       announcements: announcements.map((a) => ({ ...a, created_at: Number(a.created_at) })),
@@ -256,6 +313,8 @@ export function createServer() {
         id: Number(user.telegram_id),
         firstName: user.first_name,
         balance,
+        walletPyroBalance,
+        levelBalance,
         tonWallet: user.ton_wallet,
         isVerified: Boolean(user.is_verified),
         totalWithdrawn: wSumRow?.paid ?? 0,
@@ -263,9 +322,11 @@ export function createServer() {
         withdrawals: withdrawRows.map((w) => ({ ...w, created_at: Number(w.created_at) })),
         referrals: refUsers.length,
         activeReferrals: activeRefs,
+        verifiedReferrals: verifiedRefs,
         inactiveReferrals: refUsers.length - activeRefs,
+        refEarned: activeRefs * config.referralBonusInviter + verifiedRefs * REF_VERIFY_BONUS,
         adsWatchedToday: adRow?.total ?? 0,
-        network: refUsers.slice(0, 20).map((u) => ({ name: u.first_name, username: u.username, active: hasWallet(u) })),
+        network: refUsers.slice(0, 20).map((u) => ({ name: u.first_name, username: u.username, active: hasWallet(u), verified: Boolean(u.is_verified) })),
         elapsedSeconds: elapsed,
         minedNow,
         canMine: minedNow >= 1,
@@ -274,15 +335,80 @@ export function createServer() {
     });
   }));
 
+  app.post("/api/shop/start", wrap(async (req, res) => {
+    const receiver = (process.env.RECEIVER_WALLET || "").trim();
+    if (!receiver) return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
+    const uid = req.telegramUser!.id;
+    const { packId } = req.body as { packId?: string };
+    const pack = SHOP_PACKS.find((p) => p.id === packId);
+    if (!pack) return res.status(404).json({ error: "Package not found" });
+    const now = Math.floor(Date.now() / 1000);
+    const memo = `shop_${pack.id}_${uid}_${now}`;
+    const row = await queryOne<{ id: number }>(
+      "INSERT INTO shop_orders (telegram_id, pack_id, ton_amount, pyro_amount, memo, status, created_at) VALUES ($1, $2, $3, $4, $5, 'pending', $6) RETURNING id",
+      [uid, pack.id, pack.nano, pack.pyro, memo, now]
+    );
+    const payload = beginCell().storeUint(0, 32).storeStringTail(memo).endCell().toBoc().toString("base64");
+    res.json({ orderId: Number(row?.id), receiver, amount: pack.nano, payload, memo, pack });
+  }));
+
+  app.post("/api/shop/check", wrap(async (req, res) => {
+    const receiver = (process.env.RECEIVER_WALLET || "").trim();
+    if (!receiver) return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
+    const uid = req.telegramUser!.id;
+    const orderId = Number((req.body as { orderId?: number })?.orderId);
+    const order = await queryOne<any>(
+      orderId
+        ? "SELECT * FROM shop_orders WHERE id = $1 AND telegram_id = $2"
+        : "SELECT * FROM shop_orders WHERE telegram_id = $1 AND status = 'pending' ORDER BY id DESC LIMIT 1",
+      orderId ? [orderId, uid] : [uid]
+    );
+    if (!order) return res.status(404).json({ error: "Order not found" });
+    if (order.status === "paid") return res.json({ paid: true, already: true, pyro: Number(order.pyro_amount) });
+
+    const headers: Record<string, string> = {};
+    if (process.env.TONCENTER_API_KEY) headers["X-API-Key"] = process.env.TONCENTER_API_KEY;
+    const resp = await fetch(`https://toncenter.com/api/v2/getTransactions?address=${encodeURIComponent(receiver)}&limit=30`, { headers });
+    const data = (await resp.json()) as { ok: boolean; result?: any[] };
+    if (!data.ok || !Array.isArray(data.result)) return res.json({ paid: false, pending: true });
+
+    for (const tx of data.result) {
+      const val = Number(tx?.in_msg?.value || 0), msg = String(tx?.in_msg?.message || "").trim(), txHash = String(tx?.transaction_id?.hash || "");
+      if (val >= Number(order.ton_amount) && msg === order.memo && txHash) {
+        const client = await pool.connect();
+        let credited = false;
+        try {
+          await client.query("BEGIN");
+          const used = await client.query("SELECT id FROM shop_orders WHERE tx_hash = $1", [txHash]);
+          if (used.rowCount && used.rowCount > 0) { await client.query("ROLLBACK"); continue; }
+          const upd = await client.query(
+            "UPDATE shop_orders SET status = 'paid', tx_hash = $1, paid_at = $2 WHERE id = $3 AND status = 'pending'",
+            [txHash, Math.floor(Date.now() / 1000), order.id]
+          );
+          if (upd.rowCount && upd.rowCount > 0) {
+            await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [Number(order.pyro_amount), uid]);
+            credited = true;
+          }
+          await client.query("COMMIT");
+        } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+
+        if (credited) {
+          const adminId = (process.env.ADMIN_TELEGRAM_ID || "").trim();
+          const tonVal = Number(order.ton_amount) / 1e9;
+          if (adminId) sendTgMsg(adminId, `🛒 <b>عملية شراء جديدة!</b>\n👤 ID: <code>${uid}</code>\n💎 دفع: <b>${tonVal} TON</b>\n🪙 حصل على: <b>${Number(order.pyro_amount).toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>`);
+          return res.json({ paid: true, pyro: Number(order.pyro_amount) });
+        }
+      }
+    }
+    res.json({ paid: false, pending: true });
+  }));
+
   app.post("/api/withdraw", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
     const reqAmountRaw = Number((req.body as { amount?: number })?.amount);
     await dbReady;
     const client = await pool.connect();
-    let createdId = 0;
-    let finalAmount = 0;
-    let wallet = "";
-    let userName = "مستخدم";
+    let createdId = 0, finalAmount = 0, wallet = "", userName = "مستخدم";
     let username: string | null = null;
     try {
       await client.query("BEGIN");
@@ -291,33 +417,15 @@ export function createServer() {
         [uid]
       );
       const u = uRes.rows[0];
-      if (!u || !u.is_verified) {
-        await client.query("ROLLBACK");
-        return res.status(403).json({ error: "السحب متاح للمحافظ الموثّقة فقط" });
-      }
+      if (!u || !u.is_verified) { await client.query("ROLLBACK"); return res.status(403).json({ error: "السحب متاح للمحافظ الموثّقة فقط" }); }
       wallet = String(u.ton_wallet || "").trim();
-      if (!wallet) {
-        await client.query("ROLLBACK");
-        return res.status(400).json({ error: "يرجى ربط محفظة TON أولاً" });
-      }
-      const pendRes = await client.query(
-        "SELECT id FROM withdrawals WHERE telegram_id = $1 AND status = 'pending' LIMIT 1",
-        [uid]
-      );
-      if (pendRes.rowCount && pendRes.rowCount > 0) {
-        await client.query("ROLLBACK");
-        return res.status(400).json({ error: "لديك طلب سحب قيد المراجعة بالفعل" });
-      }
+      if (!wallet) { await client.query("ROLLBACK"); return res.status(400).json({ error: "يرجى ربط محفظة TON أولاً" }); }
+      const pendRes = await client.query("SELECT id FROM withdrawals WHERE telegram_id = $1 AND status = 'pending' LIMIT 1", [uid]);
+      if (pendRes.rowCount && pendRes.rowCount > 0) { await client.query("ROLLBACK"); return res.status(400).json({ error: "لديك طلب سحب قيد المراجعة بالفعل" }); }
       const balance = Math.floor(Number(u.balance || 0));
       finalAmount = Number.isFinite(reqAmountRaw) && reqAmountRaw > 0 ? Math.floor(reqAmountRaw) : balance;
-      if (finalAmount < MIN_WITHDRAW) {
-        await client.query("ROLLBACK");
-        return res.status(400).json({ error: `الحد الأدنى للسحب هو ${MIN_WITHDRAW.toLocaleString()} ${config.tokenSymbol}` });
-      }
-      if (finalAmount > balance) {
-        await client.query("ROLLBACK");
-        return res.status(400).json({ error: "الرصيد غير كافٍ" });
-      }
+      if (finalAmount < MIN_WITHDRAW) { await client.query("ROLLBACK"); return res.status(400).json({ error: `الحد الأدنى للسحب هو ${MIN_WITHDRAW.toLocaleString()} ${config.tokenSymbol}` }); }
+      if (finalAmount > balance) { await client.query("ROLLBACK"); return res.status(400).json({ error: "الرصيد غير كافٍ" }); }
       await client.query("UPDATE users SET balance = balance - $1 WHERE telegram_id = $2", [finalAmount, uid]);
       const ins = await client.query(
         "INSERT INTO withdrawals (telegram_id, wallet_address, amount, status, created_at) VALUES ($1, $2, $3, 'pending', $4) RETURNING id",
@@ -327,12 +435,7 @@ export function createServer() {
       userName = u.first_name || "مستخدم";
       username = u.username || null;
       await client.query("COMMIT");
-    } catch (e) {
-      await client.query("ROLLBACK");
-      throw e;
-    } finally {
-      client.release();
-    }
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
     await notifyAdminWithdraw({ id: createdId, uid, name: userName, username, wallet, amount: finalAmount });
     res.json({ requested: true, id: createdId, amount: finalAmount, status: "pending" });
   }));
@@ -345,32 +448,17 @@ export function createServer() {
     try {
       await client.query("BEGIN");
       const uRes = await client.query("SELECT checkin_streak, last_checkin_day FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
-      const user = uRes.rows[0];
-      const info = getCheckinInfo(user);
-      if (info.claimedToday) {
-        await client.query("ROLLBACK");
-        return res.status(400).json({ error: "Already claimed today" });
-      }
+      const info = getCheckinInfo(uRes.rows[0]);
+      if (info.claimedToday) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Already claimed today" }); }
       const ins = await client.query(
         "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, 'streak_checkin', $2, $3) ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
         [uid, Math.floor(Date.now() / 1000), today]
       );
-      if (ins.rowCount === 0) {
-        await client.query("ROLLBACK");
-        return res.status(400).json({ error: "Already claimed today" });
-      }
-      await client.query(
-        "UPDATE users SET balance = balance + $1, checkin_streak = $2, last_checkin_day = $3 WHERE telegram_id = $4",
-        [info.nextReward, info.nextDay, today, uid]
-      );
+      if (ins.rowCount === 0) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Already claimed today" }); }
+      await client.query("UPDATE users SET balance = balance + $1, checkin_streak = $2, last_checkin_day = $3 WHERE telegram_id = $4", [info.nextReward, info.nextDay, today, uid]);
       await client.query("COMMIT");
       res.json({ claimed: true, day: info.nextDay, reward: info.nextReward });
-    } catch (e) {
-      await client.query("ROLLBACK");
-      throw e;
-    } finally {
-      client.release();
-    }
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
   }));
 
   app.post("/api/ads/claim", wrap(async (req, res) => {
@@ -429,17 +517,21 @@ export function createServer() {
   app.post("/api/mine", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
     const now = Math.floor(Date.now() / 1000);
-    const user = await queryOne<{ last_mine_at: number; balance: number }>("SELECT last_mine_at, balance FROM users WHERE telegram_id = $1", [uid]);
+    const user = await queryOne<{ last_mine_at: number; balance: number; ton_wallet: string | null }>(
+      "SELECT last_mine_at, balance, ton_wallet FROM users WHERE telegram_id = $1",
+      [uid]
+    );
     const balance = Number(user?.balance || 0);
+    const walletPyro = await getWalletPyroBalance(user?.ton_wallet);
     const cool = config.miningCooldownSeconds;
     const lastMine = Number(user?.last_mine_at || 0);
     const elapsed = lastMine > 0 ? Math.min(cool, Math.max(0, now - lastMine)) : cool;
-    const levelInfo = getLevelInfo(balance, config.miningReward);
+    const levelInfo = getLevelInfo(balance + walletPyro, config.miningReward);
     const reward = Math.floor((elapsed / cool) * levelInfo.reward);
     if (reward < 1) return res.status(429).json({ error: "ينتظر التعدين تجميع 1 نقطة على الأقل" });
     const newBalance = balance + reward;
     await execute("UPDATE users SET balance = $1, last_mine_at = $2 WHERE telegram_id = $3", [newBalance, now, uid]);
-    res.json({ reward, balance: newBalance, secondsUntilNextMine: cool, level: getLevelInfo(newBalance, config.miningReward) });
+    res.json({ reward, balance: newBalance, secondsUntilNextMine: cool, level: getLevelInfo(newBalance + walletPyro, config.miningReward) });
   }));
 
   app.get("/api/tasks", wrap(async (req, res) => {
@@ -513,15 +605,10 @@ export function createServer() {
       await client.query("COMMIT");
     } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
     if (rewardedReferrerId) {
-      fetch(`https://api.telegram.org/bot${config.botToken}/sendMessage`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          chat_id: rewardedReferrerId,
-          text: `✅ <b>أصبحت إحالتك نشطة!</b>\nقام <b>${escapeHtml(inviteeName)}</b> بربط محفظته على شبكة TON.\n🎁 تم إضافة <b>+${config.referralBonusInviter} ${escapeHtml(config.tokenSymbol)}</b> إلى رصيدك!`,
-          parse_mode: "HTML",
-        }),
-      }).catch(() => {});
+      sendTgMsg(
+        rewardedReferrerId,
+        `✅ <b>أصبحت إحالتك نشطة!</b>\nقام <b>${escapeHtml(inviteeName)}</b> بربط محفظته على شبكة TON.\n🎁 تم إضافة <b>+${config.referralBonusInviter} ${escapeHtml(config.tokenSymbol)}</b> إلى رصيدك!`
+      );
     }
     res.json({ saved: true, address });
   }));
@@ -553,10 +640,45 @@ export function createServer() {
     for (const tx of data.result) {
       const val = Number(tx?.in_msg?.value || 0), msg = String(tx?.in_msg?.message || "").trim(), txHash = String(tx?.transaction_id?.hash || "");
       if (val >= Number(VERIFY_AMOUNT_NANO) && msg === memo && txHash) {
-        const used = await queryOne("SELECT telegram_id FROM users WHERE verify_tx_hash = $1", [txHash]);
-        if (used) continue;
-        const updated = await execute(`UPDATE users SET is_verified = 1, verify_tx_hash = $1, balance = balance + $2 WHERE telegram_id = $3 AND is_verified = 0`, [txHash, VERIFY_BONUS, uid]);
-        if (updated > 0) return res.json({ verified: true, bonus: VERIFY_BONUS });
+        const client = await pool.connect();
+        let verifiedNow = false;
+        let refId: number | null = null;
+        let inviteeName = "صديقك";
+        try {
+          await client.query("BEGIN");
+          const used = await client.query("SELECT telegram_id FROM users WHERE verify_tx_hash = $1", [txHash]);
+          if (used.rowCount && used.rowCount > 0) { await client.query("ROLLBACK"); continue; }
+          const upd = await client.query(
+            "UPDATE users SET is_verified = 1, verify_tx_hash = $1, balance = balance + $2 WHERE telegram_id = $3 AND is_verified = 0 RETURNING referrer_id, first_name",
+            [txHash, VERIFY_BONUS, uid]
+          );
+          if (upd.rowCount && upd.rowCount > 0) {
+            verifiedNow = true;
+            const r = upd.rows[0];
+            if (r.referrer_id) {
+              const ins = await client.query(
+                "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, 'once') ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
+                [Number(r.referrer_id), `ref_v_${uid}`, Math.floor(Date.now() / 1000)]
+              );
+              if (ins.rowCount && ins.rowCount > 0) {
+                await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [REF_VERIFY_BONUS, Number(r.referrer_id)]);
+                refId = Number(r.referrer_id);
+                inviteeName = r.first_name || "صديقك";
+              }
+            }
+          }
+          await client.query("COMMIT");
+        } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+
+        if (verifiedNow) {
+          if (refId) {
+            sendTgMsg(
+              refId,
+              `🛡️ <b>توثيق إحالة!</b>\nقام صديقك <b>${escapeHtml(inviteeName)}</b> بتوثيق محفظته.\n🎁 تم إضافة <b>+${REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> إضافية إلى رصيدك!`
+            );
+          }
+          return res.json({ verified: true, bonus: VERIFY_BONUS });
+        }
       }
     }
     res.json({ verified: false, pending: true });
