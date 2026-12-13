@@ -1,111 +1,176 @@
-import { Address, beginCell } from "@ton/core";
-import { mnemonicToPrivateKey } from "@ton/crypto";
-import { internal, JettonMaster, SendMode, TonClient, toNano, WalletContractV4, WalletContractV5R1 } from "@ton/ton";
+import { createHmac, pbkdf2Sync } from "crypto";
+import { Address, beginCell, internal, SendMode, toNano } from "@ton/core";
+import { keyPairFromSeed, mnemonicToPrivateKey, type KeyPair } from "@ton/crypto";
+import { JettonMaster, TonClient, WalletContractV4, WalletContractV5R1 } from "@ton/ton";
 
-const TOKEN_CONTRACT = process.env.JETTON_MASTER_ADDRESS || "EQC3EbQyeUPx0zpS4W_bGNR333kUpg7Sw8-gwgpzOUMVXXDx";
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const JETTON_MASTER = Address.parse(
+  process.env.JETTON_MASTER || "EQC3EbQyeUPx0zpS4W_bGNR333kUpg7Sw8-gwgpzOUMVXXDx"
+);
 
-async function retry429<T>(fn: () => Promise<T>, tries = 4): Promise<T> {
-  for (let i = 0; i < tries; i++) {
-    try {
-      return await fn();
-    } catch (e: any) {
-      const msg = String(e?.message || "");
-      const status = e?.response?.status || e?.status;
-      if ((status === 429 || msg.includes("429")) && i < tries - 1) {
-        await sleep(1500 * (i + 1));
-        continue;
-      }
-      throw e;
-    }
-  }
-  throw new Error("Toncenter rate limit");
-}
+const TONCENTER_ENDPOINT =
+  process.env.TONCENTER_ENDPOINT || "https://toncenter.com/api/v2/jsonRPC";
 
-async function getTonApiBalance(addr: Address): Promise<bigint> {
-  try {
-    const r = await fetch(`https://tonapi.io/v2/accounts/${encodeURIComponent(addr.toRawString())}`, {
-      signal: AbortSignal.timeout(4000),
-    });
-    if (!r.ok) return BigInt(0);
-    const d = (await r.json()) as { balance?: string | number };
-    return BigInt(d?.balance || 0);
-  } catch {
-    return BigInt(0);
-  }
+function getMnemonicWords(): string[] {
+  const raw = (process.env.WITHDRAW_WALLET_MNEMONIC || "").trim();
+  if (!raw) return [];
+  return raw.split(/\s+/).filter(Boolean);
 }
 
 export function hasAutoPayout(): boolean {
-  const m = (process.env.WITHDRAW_WALLET_MNEMONIC || "").trim();
-  return m.split(/\s+/).filter(Boolean).length >= 12;
+  const words = getMnemonicWords();
+  return words.length === 12 || words.length === 24;
 }
 
-export async function sendPyroJetton(toAddress: string, amountPyro: number) {
-  const mnemonic = (process.env.WITHDRAW_WALLET_MNEMONIC || "").trim().split(/\s+/).filter(Boolean);
-  if (mnemonic.length < 12) throw new Error("WITHDRAW_WALLET_MNEMONIC غير مضبوط");
+function deriveSlip10Ed25519(words: string[]): KeyPair {
+  const phrase = words.join(" ").normalize("NFKD");
+  const seed = pbkdf2Sync(phrase, "mnemonic", 2048, 64, "sha512");
 
-  const apiKey = (process.env.TONCENTER_API_KEY || "").trim() || undefined;
-  const client = new TonClient({ endpoint: "https://toncenter.com/api/v2/jsonRPC", apiKey });
+  let I = createHmac("sha512", "ed25519 seed").update(seed).digest();
+  let IL = I.subarray(0, 32);
+  let IR = I.subarray(32, 64);
 
-  const keyPair = await mnemonicToPrivateKey(mnemonic);
-  const v5 = WalletContractV5R1.create({ workchain: 0, publicKey: keyPair.publicKey });
-  const v4 = WalletContractV4.create({ workchain: 0, publicKey: keyPair.publicKey });
+  for (const idx of [44, 607, 0]) {
+    const buf = Buffer.alloc(37);
+    buf[0] = 0x00;
+    IL.copy(buf, 1);
+    buf.writeUInt32BE((idx | 0x80000000) >>> 0, 33);
+    I = createHmac("sha512", IR).update(buf).digest();
+    IL = I.subarray(0, 32);
+    IR = I.subarray(32, 64);
+  }
 
-  const ver = (process.env.WITHDRAW_WALLET_VERSION || "auto").toLowerCase();
-  let useV4 = ver === "v4";
-  let tonBalance = BigInt(0);
-  if (ver === "v5") {
-    tonBalance = await getTonApiBalance(v5.address);
-  } else if (ver === "v4") {
-    tonBalance = await getTonApiBalance(v4.address);
-  } else {
-    const [b5, b4] = await Promise.all([getTonApiBalance(v5.address), getTonApiBalance(v4.address)]);
-    if (b4 > b5) {
-      useV4 = true;
-      tonBalance = b4;
-    } else {
-      tonBalance = b5;
+  return keyPairFromSeed(IL);
+}
+
+async function getKeyPairFromEnv(): Promise<KeyPair> {
+  const words = getMnemonicWords();
+  if (words.length === 12) {
+    return deriveSlip10Ed25519(words);
+  }
+  if (words.length === 24) {
+    return mnemonicToPrivateKey(words);
+  }
+  throw new Error("عدد كلمات محفظة السحب يجب أن يكون 12 أو 24 كلمة");
+}
+
+function createClient(): TonClient {
+  return new TonClient({
+    endpoint: TONCENTER_ENDPOINT,
+    apiKey: process.env.TONCENTER_API_KEY || undefined,
+  });
+}
+
+async function retry429<T>(fn: () => Promise<T>, retries = 4): Promise<T> {
+  let lastErr: any;
+  for (let i = 0; i < retries; i++) {
+    try {
+      return await fn();
+    } catch (err: any) {
+      lastErr = err;
+      const status = err?.response?.status ?? err?.status;
+      const msg = String(err?.message || "");
+      if ((status === 429 || msg.includes("429")) && i < retries - 1) {
+        await new Promise((r) => setTimeout(r, 1200 * (i + 1)));
+        continue;
+      }
+      throw err;
     }
   }
+  throw lastErr;
+}
 
-  const wallet = useV4 ? v4 : v5;
-  if (tonBalance < toNano("0.06")) {
-    throw new Error(`رصيد TON للغاز غير كافٍ في محفظة السحب (${wallet.address.toString({ bounceable: false })})`);
+async function getWalletTonBalance(client: TonClient, address: Address): Promise<bigint> {
+  try {
+    const res = await fetch(
+      `https://tonapi.io/v2/accounts/${encodeURIComponent(address.toRawString())}`,
+      { headers: { Accept: "application/json" } }
+    );
+    if (res.ok) {
+      const data: any = await res.json();
+      if (data && data.balance !== undefined && data.balance !== null) {
+        return BigInt(data.balance);
+      }
+    }
+  } catch {
+    // Fallback to Toncenter below
+  }
+  return retry429(() => client.getBalance(address));
+}
+
+async function resolveActiveWallet(client: TonClient, publicKey: Buffer) {
+  const v5 = WalletContractV5R1.create({ workchain: 0, publicKey });
+  const v4 = WalletContractV4.create({ workchain: 0, publicKey });
+
+  const v5Bal = await getWalletTonBalance(client, v5.address);
+  if (v5Bal > 0n) {
+    return { wallet: v5, balance: v5Bal };
   }
 
-  const jettonMaster = client.open(JettonMaster.create(Address.parse(TOKEN_CONTRACT)));
-  const senderJettonWallet = await retry429(() => jettonMaster.getWalletAddress(wallet.address));
-  if (!apiKey) await sleep(1200);
+  const v4Bal = await getWalletTonBalance(client, v4.address);
+  if (v4Bal > 0n) {
+    return { wallet: v4, balance: v4Bal };
+  }
 
-  const opened: any = client.open(wallet as any);
-  const seqno = await retry429(() => opened.getSeqno());
-  if (!apiKey) await sleep(1200);
+  return { wallet: v5, balance: v5Bal };
+}
 
-  const body = beginCell()
-    .storeUint(0x0f8a7ea5, 32)
-    .storeUint(0, 64)
-    .storeCoins(BigInt(Math.floor(amountPyro)) * BigInt(1000000000))
-    .storeAddress(Address.parse(toAddress))
-    .storeAddress(wallet.address)
-    .storeBit(0)
-    .storeCoins(BigInt(1))
-    .storeBit(0)
+export async function sendPyroJetton(toAddressStr: string, amountPyro: number): Promise<string> {
+  if (!hasAutoPayout()) {
+    throw new Error("WITHDRAW_WALLET_MNEMONIC غير مضبوط بشكل صحيح");
+  }
+
+  const keyPair = await getKeyPairFromEnv();
+  const client = createClient();
+  const { wallet, balance } = await resolveActiveWallet(client, keyPair.publicKey);
+
+  const friendlySender = wallet.address.toString({ urlSafe: true, bounceable: false });
+  const minGas = toNano("0.08");
+  if (balance < minGas) {
+    throw new Error(`رصيد TON للغاز غير كافٍ في محفظة السحب (${friendlySender})`);
+  }
+
+  const destination = Address.parse(toAddressStr);
+  const jettonMaster = client.open(JettonMaster.create(JETTON_MASTER));
+  const senderJettonWallet = await retry429(() =>
+    jettonMaster.getWalletAddress(wallet.address)
+  );
+
+  const jettonAmount = BigInt(Math.round(amountPyro)) * 1_000_000_000n;
+  const forwardPayload = beginCell()
+    .storeUint(0, 32)
+    .storeStringTail("PyroTON Payout")
     .endCell();
 
-  const transfer = opened.createTransfer({
-    seqno,
-    secretKey: keyPair.secretKey,
-    sendMode: SendMode.PAY_GAS_SEPARATELY + SendMode.IGNORE_ERRORS,
-    messages: [
-      internal({
-        to: senderJettonWallet,
-        value: toNano("0.05"),
-        bounce: true,
-        body,
-      }),
-    ],
-  });
+  const transferBody = beginCell()
+    .storeUint(0x0f8a7ea5, 32)
+    .storeUint(0, 64)
+    .storeCoins(jettonAmount)
+    .storeAddress(destination)
+    .storeAddress(wallet.address)
+    .storeBit(0)
+    .storeCoins(toNano("0.001"))
+    .storeBit(1)
+    .storeRef(forwardPayload)
+    .endCell();
 
-  await retry429(() => opened.send(transfer));
-  return { fromWallet: wallet.address.toString({ bounceable: false }) };
-  }
+  const opened: any = client.open(wallet as any);
+  const seqno: number = await retry429(() => opened.getSeqno());
+
+  await retry429(() =>
+    opened.sendTransfer({
+      seqno,
+      secretKey: keyPair.secretKey,
+      sendMode: SendMode.PAY_GAS_SEPARATELY | SendMode.IGNORE_ERRORS,
+      messages: [
+        internal({
+          to: senderJettonWallet,
+          value: toNano("0.05"),
+          bounce: true,
+          body: transferBody,
+        }),
+      ],
+    })
+  );
+
+  return destination.toString({ urlSafe: true, bounceable: false });
+      }
