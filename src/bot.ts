@@ -1,6 +1,7 @@
 import { Bot, InlineKeyboard } from "grammy";
 import { config } from "./config";
 import { execute, pool, query, queryOne } from "./db";
+import { hasAutoPayout, sendPyroJetton } from "./tonPayout";
 
 function escapeHtml(text: string) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
@@ -95,49 +96,84 @@ export function createBot() {
     const action = ctx.match[1];
     const wid = Number(ctx.match[2]);
     const now = Math.floor(Date.now() / 1000);
+    const auto = action === "paid" && hasAutoPayout();
+
+    if (auto) {
+      await ctx.answerCallbackQuery({ text: "⏳ جاري التحويل على شبكة TON..." });
+    }
+
     const client = await pool.connect();
     let uid = 0;
     let amount = 0;
+    let walletAddr = "";
     try {
       await client.query("BEGIN");
       const res = await client.query(
-        "SELECT id, telegram_id, amount, status FROM withdrawals WHERE id = $1 FOR UPDATE",
+        "SELECT id, telegram_id, wallet_address, amount, status FROM withdrawals WHERE id = $1 FOR UPDATE",
         [wid]
       );
       const row = res.rows[0];
       if (!row || row.status !== "pending") {
         await client.query("ROLLBACK");
-        return ctx.answerCallbackQuery({ text: "تمت معالجة هذا الطلب مسبقاً", show_alert: true });
+        if (!auto) await ctx.answerCallbackQuery({ text: "تمت معالجة هذا الطلب مسبقاً", show_alert: true });
+        return;
       }
       uid = Number(row.telegram_id);
       amount = Number(row.amount);
+      walletAddr = String(row.wallet_address || "");
+
       if (action === "paid") {
+        if (auto) {
+          await sendPyroJetton(walletAddr, amount);
+        }
         await client.query("UPDATE withdrawals SET status = 'paid', processed_at = $1 WHERE id = $2", [now, wid]);
       } else {
         await client.query("UPDATE withdrawals SET status = 'rejected', processed_at = $1 WHERE id = $2", [now, wid]);
         await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [amount, uid]);
       }
       await client.query("COMMIT");
-    } catch (e) {
+    } catch (e: any) {
       await client.query("ROLLBACK");
+      if (auto) {
+        await ctx.reply(`❌ فشل الإرسال التلقائي للطلب #${wid}:\n<code>${escapeHtml(e?.message || "Unknown error")}</code>`, { parse_mode: "HTML" });
+        return;
+      }
       throw e;
     } finally {
       client.release();
     }
 
-    await ctx.answerCallbackQuery({ text: action === "paid" ? "✅ تم تأكيد الدفع" : "❌ تم الرفض وإرجاع الرصيد" });
+    if (!auto) {
+      await ctx.answerCallbackQuery({ text: action === "paid" ? "✅ تم تأكيد الدفع" : "❌ تم الرفض وإرجاع الرصيد" });
+    }
     const oldText = ctx.callbackQuery.message?.text || "";
-    const statusLine = action === "paid" ? "\n\n✅ تم تأكيد الدفع" : "\n\n❌ تم الرفض وإرجاع الرصيد";
+    const statusLine =
+      action === "paid"
+        ? auto
+          ? "\n\n✅ تم الإرسال التلقائي على شبكة TON"
+          : "\n\n✅ تم تأكيد الدفع"
+        : "\n\n❌ تم الرفض وإرجاع الرصيد";
     try {
       await ctx.editMessageText(escapeHtml(oldText) + statusLine, { parse_mode: "HTML" });
     } catch {}
     try {
       const userMsg =
         action === "paid"
-          ? `✅ تم تنفيذ طلب السحب #${wid} وإرسال <b>${amount.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b> إلى محفظتك!`
+          ? `✅ تم تنفيذ طلب السحب #${wid} وإرسال <b>${amount.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b> إلى محفظتك!` +
+            (auto ? `\n🔗 <a href="https://tonviewer.com/${encodeURIComponent(walletAddr)}">عرض المحفظة على Tonviewer</a>` : "")
           : `❌ تم رفض طلب السحب #${wid} وإرجاع <b>${amount.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b> إلى رصيدك.`;
       await ctx.api.sendMessage(uid, userMsg, { parse_mode: "HTML" });
     } catch {}
+  });
+
+  bot.command("verify", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
+    const targetId = Number(ctx.match?.trim());
+    if (!targetId) return ctx.reply("⚠️ اكتب معرّف المستخدم: <code>/verify 123456789</code>", { parse_mode: "HTML" });
+    const updated = await execute("UPDATE users SET is_verified = 1 WHERE telegram_id = $1", [targetId]);
+    if (!updated) return ctx.reply("❌ لم يتم العثور على هذا المستخدم في البوت.");
+    await ctx.reply(`✅ تم توثيق المستخدم <code>${targetId}</code> بنجاح.`, { parse_mode: "HTML" });
+    ctx.api.sendMessage(targetId, "✅ <b>تم توثيق حسابك بنجاح!</b>\nأصبحت الآن مؤهلاً للسحب في التطبيق.", { parse_mode: "HTML" }).catch(() => {});
   });
 
   bot.command("withdraws", async (ctx) => {
@@ -173,7 +209,7 @@ export function createBot() {
     await ctx.reply(
       `📊 <b>إحصائيات البوت:</b>\n\n` +
         `👥 إجمالي المستخدمين: <b>${u?.total_users ?? 0}</b>\n` +
-        `🛡️ الموثقون (0.05 TON): <b>${u?.verified_users ?? 0}</b>\n` +
+        `🛡️ الموثقون: <b>${u?.verified_users ?? 0}</b>\n` +
         `👛 المحافظ المربوطة: <b>${u?.wallet_users ?? 0}</b>\n` +
         `💰 إجمالي الأرصدة: <b>${Number(u?.total_balance ?? 0).toLocaleString("en-US")} ${escapeHtml(config.tokenSymbol)}</b>\n` +
         `📋 عدد المهام: <b>${t?.total ?? 0}</b>`,
@@ -265,4 +301,4 @@ export function createBot() {
   });
 
   return bot;
-    }
+  }
