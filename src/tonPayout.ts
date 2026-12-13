@@ -70,4 +70,4 @@ export async function sendPyroJetton(toAddress: string, amountPyro: number) {
 
   await opened.send(transfer);
   return { fromWallet: wallet.address.toString({ bounceable: false }) };
-}
+    }
