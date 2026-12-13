@@ -3,6 +3,9 @@ import { config } from "./config";
 import { execute, pool, query, queryOne } from "./db";
 import { hasAutoPayout, sendPyroJetton } from "./tonPayout";
 
+const PROMO_REF_WALLET_BONUS = 250;
+const PROMO_REF_VERIFY_BONUS = 250;
+
 function escapeHtml(text: string) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
@@ -43,7 +46,7 @@ export function createBot() {
         ctx.api.sendMessage(
           referrerId,
           `🎉 <b>إحالة جديدة!</b>\nانضم <b>${refName}</b>${refTag} إلى البوت عبر رابط الإحالة الخاص بك.\n` +
-            `💡 ستحصل على <b>+${config.referralBonusInviter} ${escapeHtml(config.tokenSymbol)}</b> فور قيامه بربط محفظة TON.`,
+            `💡 ستحصل على <b>+${PROMO_REF_WALLET_BONUS} ${escapeHtml(config.tokenSymbol)}</b> فور ربط محفظة TON + <b>+${PROMO_REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند توثيقها!`,
           { parse_mode: "HTML" }
         ).catch(() => {});
       }
@@ -83,7 +86,7 @@ export function createBot() {
     await ctx.answerCallbackQuery();
     await ctx.reply(
       `👥 عدد إحالاتك النشطة (ربطت المحفظة): <b>${countRow?.total ?? 0}</b>\n` +
-        `🎁 تحصل على <b>${config.referralBonusInviter} ${escapeHtml(config.tokenSymbol)}</b> لكل صديق يربط محفظته!\n\n` +
+        `🎁 تحصل على <b>${PROMO_REF_WALLET_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند ربط صديقك لمحفظته + <b>${PROMO_REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند توثيقها (<b>${PROMO_REF_WALLET_BONUS + PROMO_REF_VERIFY_BONUS} إجمالاً</b>)!\n\n` +
         `رابط الإحالة الخاص بك:\n<code>${link}</code>`,
       { parse_mode: "HTML" }
     );
@@ -301,4 +304,4 @@ export function createBot() {
   });
 
   return bot;
-  }
+          }
