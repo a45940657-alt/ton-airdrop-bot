@@ -16,6 +16,9 @@ declare global {
 const VERIFY_AMOUNT_NANO = "50000000";
 const VERIFY_BONUS = 100;
 const REF_VERIFY_BONUS = 100;
+const REF_PROMO_START = Math.floor(new Date("2026-12-13T09:05:00Z").getTime() / 1000);
+const PROMO_REF_WALLET_BONUS = 250;
+const PROMO_REF_VERIFY_BONUS = 250;
 const AD_REWARD = 10;
 const AD_DAILY_LIMIT = 10;
 const MIN_WITHDRAW = 3000;
@@ -88,6 +91,21 @@ const LEVELS = [
   { level: 49, min: 185000, mult: 38.5 },
   { level: 50, min: 200000, mult: 40 },
 ];
+
+function isPromoReferral(createdAt: any): boolean {
+  if (!createdAt) return false;
+  let sec = 0;
+  if (createdAt instanceof Date) {
+    sec = Math.floor(createdAt.getTime() / 1000);
+  } else if (typeof createdAt === "number" || /^\d+$/.test(String(createdAt).trim())) {
+    const num = Number(createdAt);
+    sec = num > 1e12 ? Math.floor(num / 1000) : num;
+  } else {
+    const parsed = new Date(createdAt).getTime();
+    sec = Number.isFinite(parsed) ? Math.floor(parsed / 1000) : 0;
+  }
+  return sec >= REF_PROMO_START;
+}
 
 const wrap = (fn: (req: Request, res: Response, next: NextFunction) => Promise<any>) =>
   (req: Request, res: Response, next: NextFunction) => Promise.resolve(fn(req, res, next)).catch(next);
@@ -272,13 +290,19 @@ export function createServer() {
     const uid = req.telegramUser!.id;
     const today = new Date().toISOString().slice(0, 10);
     const user = await queryOne<any>("SELECT * FROM users WHERE telegram_id = $1", [uid]);
-    const refUsers = await query<{ first_name: string; username: string | null; ton_wallet: string | null; is_verified: number }>(
-      "SELECT first_name, username, ton_wallet, is_verified FROM users WHERE referrer_id = $1 ORDER BY created_at DESC LIMIT 50",
+    const refUsers = await query<{ first_name: string; username: string | null; ton_wallet: string | null; is_verified: number; created_at: any }>(
+      "SELECT first_name, username, ton_wallet, is_verified, created_at FROM users WHERE referrer_id = $1 ORDER BY created_at DESC LIMIT 50",
       [uid]
     );
     const hasWallet = (u: { ton_wallet: string | null }) => Boolean(u.ton_wallet && String(u.ton_wallet).trim());
     const activeRefs = refUsers.filter(hasWallet).length;
     const verifiedRefs = refUsers.filter((u) => hasWallet(u) && Boolean(u.is_verified)).length;
+    const refEarned = refUsers.reduce((sum, u) => {
+      const promo = isPromoReferral(u.created_at);
+      const wBonus = hasWallet(u) ? (promo ? PROMO_REF_WALLET_BONUS : config.referralBonusInviter) : 0;
+      const vBonus = hasWallet(u) && Boolean(u.is_verified) ? (promo ? PROMO_REF_VERIFY_BONUS : REF_VERIFY_BONUS) : 0;
+      return sum + wBonus + vBonus;
+    }, 0);
     const claimedM = await query<{ task_id: string }>("SELECT task_id FROM user_tasks WHERE telegram_id = $1 AND task_id LIKE 'ref_m_%'", [uid]);
     const adRow = await queryOne<{ total: number }>(
       "SELECT COUNT(*)::int AS total FROM user_tasks WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'ad_%'",
@@ -320,8 +344,8 @@ export function createServer() {
       baseReward: config.miningReward,
       miningReward: levelInfo.reward,
       miningCooldownSeconds: cool,
-      referralBonusInviter: config.referralBonusInviter,
-      referralVerifyBonus: REF_VERIFY_BONUS,
+      referralBonusInviter: PROMO_REF_WALLET_BONUS,
+      referralVerifyBonus: PROMO_REF_VERIFY_BONUS,
       referralBonusInvitee: config.referralBonusInvitee,
       verifyBonus: VERIFY_BONUS,
       adReward: AD_REWARD,
@@ -354,7 +378,7 @@ export function createServer() {
         activeReferrals: activeRefs,
         verifiedReferrals: verifiedRefs,
         inactiveReferrals: refUsers.length - activeRefs,
-        refEarned: activeRefs * config.referralBonusInviter + verifiedRefs * REF_VERIFY_BONUS,
+        refEarned,
         adsWatchedToday: adRow?.total ?? 0,
         network: refUsers.slice(0, 20).map((u) => ({ name: u.first_name, username: u.username, active: hasWallet(u), verified: Boolean(u.is_verified) })),
         elapsedSeconds: elapsed,
@@ -615,19 +639,21 @@ export function createServer() {
     const client = await pool.connect();
     let rewardedReferrerId: number | null = null;
     let inviteeName = "صديقك";
+    let walletBonus = config.referralBonusInviter;
     try {
       await client.query("BEGIN");
-      const uRes = await client.query("SELECT referrer_id, ton_wallet, first_name FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
+      const uRes = await client.query("SELECT referrer_id, ton_wallet, first_name, created_at FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
       const u = uRes.rows[0];
       const isFirstWallet = !u?.ton_wallet || !String(u.ton_wallet).trim();
       await client.query("UPDATE users SET ton_wallet = $1 WHERE telegram_id = $2", [address, uid]);
       if (isFirstWallet && u?.referrer_id) {
+        walletBonus = isPromoReferral(u.created_at) ? PROMO_REF_WALLET_BONUS : config.referralBonusInviter;
         const ins = await client.query(
           "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, 'once') ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
           [Number(u.referrer_id), `ref_w_${uid}`, Math.floor(Date.now() / 1000)]
         );
         if (ins.rowCount && ins.rowCount > 0) {
-          await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [config.referralBonusInviter, Number(u.referrer_id)]);
+          await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [walletBonus, Number(u.referrer_id)]);
           rewardedReferrerId = Number(u.referrer_id);
           inviteeName = u.first_name || "صديقك";
         }
@@ -637,7 +663,7 @@ export function createServer() {
     if (rewardedReferrerId) {
       sendTgMsg(
         rewardedReferrerId,
-        `✅ <b>أصبحت إحالتك نشطة!</b>\nقام <b>${escapeHtml(inviteeName)}</b> بربط محفظته على شبكة TON.\n🎁 تم إضافة <b>+${config.referralBonusInviter} ${escapeHtml(config.tokenSymbol)}</b> إلى رصيدك!`
+        `✅ <b>أصبحت إحالتك نشطة!</b>\nقام <b>${escapeHtml(inviteeName)}</b> بربط محفظته على شبكة TON.\n🎁 تم إضافة <b>+${walletBonus} ${escapeHtml(config.tokenSymbol)}</b> إلى رصيدك!`
       );
     }
     res.json({ saved: true, address });
@@ -674,24 +700,26 @@ export function createServer() {
         let verifiedNow = false;
         let refId: number | null = null;
         let inviteeName = "صديقك";
+        let verifyRefBonus = REF_VERIFY_BONUS;
         try {
           await client.query("BEGIN");
           const used = await client.query("SELECT telegram_id FROM users WHERE verify_tx_hash = $1", [txHash]);
           if (used.rowCount && used.rowCount > 0) { await client.query("ROLLBACK"); continue; }
           const upd = await client.query(
-            "UPDATE users SET is_verified = 1, verify_tx_hash = $1, balance = balance + $2 WHERE telegram_id = $3 AND is_verified = 0 RETURNING referrer_id, first_name",
+            "UPDATE users SET is_verified = 1, verify_tx_hash = $1, balance = balance + $2 WHERE telegram_id = $3 AND is_verified = 0 RETURNING referrer_id, first_name, created_at",
             [txHash, VERIFY_BONUS, uid]
           );
           if (upd.rowCount && upd.rowCount > 0) {
             verifiedNow = true;
             const r = upd.rows[0];
             if (r.referrer_id) {
+              verifyRefBonus = isPromoReferral(r.created_at) ? PROMO_REF_VERIFY_BONUS : REF_VERIFY_BONUS;
               const ins = await client.query(
                 "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, 'once') ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
                 [Number(r.referrer_id), `ref_v_${uid}`, Math.floor(Date.now() / 1000)]
               );
               if (ins.rowCount && ins.rowCount > 0) {
-                await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [REF_VERIFY_BONUS, Number(r.referrer_id)]);
+                await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [verifyRefBonus, Number(r.referrer_id)]);
                 refId = Number(r.referrer_id);
                 inviteeName = r.first_name || "صديقك";
               }
@@ -704,7 +732,7 @@ export function createServer() {
           if (refId) {
             sendTgMsg(
               refId,
-              `🛡️ <b>توثيق إحالة!</b>\nقام صديقك <b>${escapeHtml(inviteeName)}</b> بتوثيق محفظته.\n🎁 تم إضافة <b>+${REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> إضافية إلى رصيدك!`
+              `🛡️ <b>توثيق إحالة!</b>\nقام صديقك <b>${escapeHtml(inviteeName)}</b> بتوثيق محفظته.\n🎁 تم إضافة <b>+${verifyRefBonus} ${escapeHtml(config.tokenSymbol)}</b> إضافية إلى رصيدك!`
             );
           }
           return res.json({ verified: true, bonus: VERIFY_BONUS });
@@ -720,4 +748,4 @@ export function createServer() {
   });
 
   return app;
-    }
+   }
