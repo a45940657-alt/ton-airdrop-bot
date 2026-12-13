@@ -23,17 +23,16 @@ export async function sendPyroJetton(toAddress: string, amountPyro: number) {
   const v4 = WalletContractV4.create({ workchain: 0, publicKey: keyPair.publicKey });
 
   const ver = (process.env.WITHDRAW_WALLET_VERSION || "auto").toLowerCase();
-  let wallet: WalletContractV5R1 | WalletContractV4 = v5;
-  if (ver === "v4") {
-    wallet = v4;
-  } else if (ver !== "v5") {
+  let useV4 = ver === "v4";
+  if (ver !== "v4" && ver !== "v5") {
     const [b5, b4] = await Promise.all([
       client.getBalance(v5.address).catch(() => BigInt(0)),
       client.getBalance(v4.address).catch(() => BigInt(0)),
     ]);
-    wallet = b4 > b5 ? v4 : v5;
+    useV4 = b4 > b5;
   }
 
+  const wallet = useV4 ? v4 : v5;
   const tonBalance = await client.getBalance(wallet.address);
   if (tonBalance < toNano("0.06")) {
     throw new Error(`رصيد TON للغاز غير كافٍ في محفظة السحب (${wallet.address.toString({ bounceable: false })})`);
@@ -53,7 +52,7 @@ export async function sendPyroJetton(toAddress: string, amountPyro: number) {
     .storeBit(0)
     .endCell();
 
-  const opened = client.open(wallet);
+  const opened: any = client.open(wallet as any);
   const seqno = await opened.getSeqno();
   const transfer = opened.createTransfer({
     seqno,
@@ -71,4 +70,4 @@ export async function sendPyroJetton(toAddress: string, amountPyro: number) {
 
   await opened.send(transfer);
   return { fromWallet: wallet.address.toString({ bounceable: false }) };
-      }
+}
