@@ -760,6 +760,12 @@ export function createServer() {
     res.json({ saved: true, address: ufAddr });
   }));
 
+  app.post("/api/wallet/disconnect", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    await execute("UPDATE users SET ton_wallet = NULL WHERE telegram_id = $1", [uid]);
+    res.json({ disconnected: true });
+  }));
+
   app.post("/api/verify/start", wrap(async (req, res) => {
     const receiver = (process.env.RECEIVER_WALLET || "").trim();
     if (!receiver) return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
@@ -839,4 +845,4 @@ export function createServer() {
   });
 
   return app;
-    }
+  }
