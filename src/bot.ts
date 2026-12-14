@@ -1,4 +1,4 @@
-import { Bot, InlineKeyboard } from "grammy";
+import { Bot, InlineKeyboard, InputFile } from "grammy";
 import { config } from "./config";
 import { execute, pool, query, queryOne } from "./db";
 import { hasAutoPayout, sendPyroJetton } from "./tonPayout";
@@ -46,7 +46,7 @@ export function createBot() {
         ctx.api.sendMessage(
           referrerId,
           `🎉 <b>إحالة جديدة!</b>\nانضم <b>${refName}</b>${refTag} إلى البوت عبر رابط الإحالة الخاص بك.\n` +
-            `💡 ستحصل على <b>+${REF_WALLET_BONUS} ${escapeHtml(config.tokenSymbol)}</b> فور ربط محفظة TON + <b>+${REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند توثيقها!`,
+            `💡 ستحصل على <b>+${REF_WALLET_BONUS} ${escapeHtml(config.tokenSymbol)} + 🎡 لفة عجلة حظ</b> فور ربط محفظة TON + <b>+${REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند توثيقها!`,
           { parse_mode: "HTML" }
         ).catch(() => {});
       }
@@ -86,7 +86,7 @@ export function createBot() {
     await ctx.answerCallbackQuery();
     await ctx.reply(
       `👥 عدد إحالاتك النشطة (ربطت المحفظة): <b>${countRow?.total ?? 0}</b>\n` +
-        `🎁 تحصل على <b>${REF_WALLET_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند ربط صديقك لمحفظته + <b>${REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند توثيقها (<b>${REF_WALLET_BONUS + REF_VERIFY_BONUS} إجمالاً</b>)!\n\n` +
+        `🎁 تحصل على <b>${REF_WALLET_BONUS} ${escapeHtml(config.tokenSymbol)} + 🎡 لفة عجلة حظ</b> عند ربط صديقك لمحفظته + <b>${REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند توثيقها (<b>${REF_WALLET_BONUS + REF_VERIFY_BONUS} إجمالاً</b>)!\n\n` +
         `رابط الإحالة الخاص بك:\n<code>${link}</code>`,
       { parse_mode: "HTML" }
     );
@@ -167,6 +167,50 @@ export function createBot() {
           : `❌ تم رفض طلب السحب #${wid} وإرجاع <b>${amount.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b> إلى رصيدك.`;
       await ctx.api.sendMessage(uid, userMsg, { parse_mode: "HTML" });
     } catch {}
+  });
+
+  bot.command("backup", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
+    await ctx.reply("⏳ جاري تجهيز النسخة الاحتياطية لقاعدة البيانات...");
+    const safeQuery = async (sql: string) => {
+      try {
+        return await query<any>(sql);
+      } catch {
+        return [];
+      }
+    };
+    const [users, withdrawals, shop_orders, tasks, user_tasks, announcements, app_settings, spin_history] = await Promise.all([
+      safeQuery("SELECT * FROM users ORDER BY created_at ASC"),
+      safeQuery("SELECT * FROM withdrawals ORDER BY id ASC"),
+      safeQuery("SELECT * FROM shop_orders ORDER BY id ASC"),
+      safeQuery("SELECT * FROM tasks"),
+      safeQuery("SELECT * FROM user_tasks"),
+      safeQuery("SELECT * FROM announcements ORDER BY id ASC"),
+      safeQuery("SELECT * FROM app_settings"),
+      safeQuery("SELECT * FROM spin_history ORDER BY id ASC"),
+    ]);
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      counts: {
+        users: users.length,
+        withdrawals: withdrawals.length,
+        shop_orders: shop_orders.length,
+        tasks: tasks.length,
+        spin_history: spin_history.length,
+      },
+      data: { users, withdrawals, shop_orders, tasks, user_tasks, announcements, app_settings, spin_history },
+    };
+    const jsonBuf = Buffer.from(JSON.stringify(payload, null, 2), "utf8");
+    const day = new Date().toISOString().slice(0, 10);
+    await ctx.replyWithDocument(new InputFile(jsonBuf, `pyro-backup-${day}.json`), {
+      caption:
+        `💾 <b>نسخة احتياطية كاملة (${day})</b>\n` +
+        `👥 المستخدمون: <b>${users.length}</b>\n` +
+        `💸 السحوبات: <b>${withdrawals.length}</b>\n` +
+        `🛒 المشتريات: <b>${shop_orders.length}</b>\n` +
+        `🎡 سجل العجلة: <b>${spin_history.length}</b>`,
+      parse_mode: "HTML",
+    });
   });
 
   bot.command("verify", async (ctx) => {
@@ -304,4 +348,4 @@ export function createBot() {
   });
 
   return bot;
-                                                        }
+  }
