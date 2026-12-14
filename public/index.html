@@ -327,7 +327,7 @@
       const anns=d.announcements||[];
       document.getElementById("annList").innerHTML=anns.length?anns.map(a=>`<div class="ann-item"><div style="font-weight:800;font-size:14px;color:#fcd34d">${esc(a.title)}</div>${a.body?`<div style="font-size:12px;color:var(--mut);margin-top:4px;line-height:1.5">${esc(a.body)}</div>`:""}</div>`).join(""):`<div style="text-align:center;color:var(--mut);font-size:13px">${tr("noann")}</div>`;
       document.getElementById("roadList").innerHTML=tr("rm").map(x=>`<div class="ann-item" style="font-size:13px;font-weight:700">${x}</div>`).join("");
-      const ib=d.referralBonusInviter||250,rv=d.referralVerifyBonus||250,ie=d.referralBonusInvitee||0,act=d.user.activeReferrals||0,inact=d.user.inactiveReferrals||0;
+      const ib=d.referralBonusInviter||150,rv=d.referralVerifyBonus||150,ie=d.referralBonusInvitee||0,act=d.user.activeReferrals||0,inact=d.user.inactiveReferrals||0;
       document.getElementById("refSub").textContent=tr("rs",ib,rv,d.tokenSymbol);document.getElementById("refRules").innerHTML=tr("rr",ib,rv,ie,d.tokenSymbol);
       document.getElementById("refTotalEarned").textContent=`${d.user.refEarned??(act*ib)} ${d.tokenSymbol}`;document.getElementById("refActVal").textContent=act;document.getElementById("refInactVal").textContent=inact;
       st.refLink=d.botUsername?`https://t.me/${d.botUsername}?start=ref_${d.user.id}`:"";document.getElementById("refLinkBox").textContent=st.refLink||tr("rle");
@@ -350,7 +350,7 @@
       const raw=Number(document.getElementById("wdAmount").value), amt=raw>0?Math.floor(raw):Math.floor(st.me.user.balance);
       try{await api("/api/withdraw",{method:"POST",body:JSON.stringify({amount:amt})});document.getElementById("wdAmount").value="";toast(tr("wdok"));await loadMe()}catch(e){toast(e.message,"error")}
     }
-    async function discWallet(){try{if(tc?.connected)await tc.disconnect();document.getElementById("wdWalletBar").style.display="none";document.getElementById("topWalletBtn").textContent=tr("wc")}catch(e){}}
+    async function discWallet(){try{if(tc?.connected)await tc.disconnect();await api("/api/wallet/disconnect",{method:"POST"});toast(tr("wddisc")+" ✅");await loadMe()}catch(e){toast(e.message,"error")}}
     async function claimMs(t){try{const r=await api(`/api/referrals/milestone/${t}`,{method:"POST"});toast(`🎉 +${r.reward} ${st.symbol}`);await loadMe()}catch(e){toast(e.message,"error")}}
     async function loadMe(){try{renderMe(await api("/api/me"));if(timer)clearInterval(timer);timer=setInterval(()=>{if(st.elapsed<st.cool){st.elapsed++;updMine()}updLaunch()},1000)}catch(e){toast(e.message,"error")}}
     async function copyRefLink(){if(!st.refLink)return;try{await navigator.clipboard.writeText(st.refLink);toast(tr("cp"))}catch{toast(tr("cm"),"error")}}
@@ -370,4 +370,4 @@
     async function payVerify(){if(!tc?.wallet?.account?.address){toast(tr("vcw"),"error");return}try{const d=await api("/api/verify/start",{method:"POST"});await tc.sendTransaction({validUntil:Math.floor(Date.now()/1000)+300,messages:[{address:d.receiver,amount:d.amount,payload:d.payload}]});toast(tr("vwait"));for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,4500));if(await checkVerify(false))return}toast(tr("vno"),"error")}catch(e){toast(e.message,"error")}}
   </script>
 </body>
-                                                                                    </html>
+  </html>
