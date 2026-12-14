@@ -24,6 +24,7 @@ const NEW_REF_WALLET_BONUS = 150;
 const NEW_REF_VERIFY_BONUS = 150;
 const AD_REWARD = 10;
 const AD_DAILY_LIMIT = 10;
+const WHEEL_AD_DAILY_LIMIT = 3;
 const MIN_WITHDRAW = 3000;
 const RARE_OFFER_LIMIT = 20;
 const TOKEN_CONTRACT = process.env.JETTON_MASTER_ADDRESS || "EQC3EbQyeUPx0zpS4W_bGNR333kUpg7Sw8-gwgpzOUMVXXDx";
@@ -49,6 +50,32 @@ const OFFER_PACKS = [
   { id: "o_box", ton: 0.5, nano: "500000000", pyro: 550, pyroMin: 550, pyroMax: 2000, tier: "purple" },
   { id: "o_rare", ton: 3, nano: "3000000000", pyro: 4500, limit: RARE_OFFER_LIMIT, tier: "crimson" },
 ];
+
+const SPIN_PACKS = [
+  { id: "w_spin1", ton: 0.1, nano: "100000000", tickets: 1 },
+  { id: "w_spin5", ton: 0.45, nano: "450000000", tickets: 5 },
+];
+
+const WHEEL_SECTORS = [
+  { type: "pyro", value: 15, weight: 32, label: "15", color: "#dc2626" },
+  { type: "pyro", value: 30, weight: 25, label: "30", color: "#d97706" },
+  { type: "pyro", value: 50, weight: 18, label: "50", color: "#059669" },
+  { type: "pyro", value: 100, weight: 10, label: "100", color: "#2563eb" },
+  { type: "free_spin", value: 1, weight: 8, label: "🎡 +1", color: "#7c3aed" },
+  { type: "pyro", value: 250, weight: 4.5, label: "250", color: "#db2777" },
+  { type: "pyro", value: 500, weight: 2, label: "500", color: "#0891b2" },
+  { type: "pyro", value: 1000, weight: 0.5, label: "1000", color: "#eab308" },
+];
+
+function pickWheelIndex(): number {
+  const total = WHEEL_SECTORS.reduce((s, x) => s + x.weight, 0);
+  let r = Math.random() * total;
+  for (let i = 0; i < WHEEL_SECTORS.length; i++) {
+    r -= WHEEL_SECTORS[i].weight;
+    if (r <= 0) return i;
+  }
+  return 0;
+}
 
 function rollMysteryBox(): number {
   const r = Math.random();
@@ -110,6 +137,16 @@ const LEVELS = [
   { level: 50, min: 200000, mult: 40 },
 ];
 
+function sameTonAddress(a: string, rawB: string, ufB?: string): boolean {
+  const s = String(a || "").trim();
+  if (!s) return false;
+  try {
+    return Address.parse(s).toRawString() === rawB;
+  } catch {
+    return Boolean(ufB && s === ufB);
+  }
+}
+
 function getReferralRewards(createdAt: any): { wallet: number; verify: number } {
   if (!createdAt) return { wallet: config.referralBonusInviter, verify: REF_VERIFY_BONUS };
   let sec = 0;
@@ -135,6 +172,7 @@ async function ensureExtraSchema() {
   if (schemaReady) return;
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_streak INTEGER DEFAULT 0");
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_checkin_day TEXT");
+  await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS spin_tickets INTEGER DEFAULT 0");
   await execute(`CREATE TABLE IF NOT EXISTS withdrawals (
     id SERIAL PRIMARY KEY,
     telegram_id BIGINT NOT NULL,
@@ -155,6 +193,14 @@ async function ensureExtraSchema() {
     status TEXT NOT NULL DEFAULT 'pending',
     created_at BIGINT NOT NULL,
     paid_at BIGINT
+  )`);
+  await execute(`CREATE TABLE IF NOT EXISTS spin_history (
+    id SERIAL PRIMARY KEY,
+    telegram_id BIGINT NOT NULL,
+    prize_type TEXT NOT NULL,
+    prize_value INTEGER NOT NULL,
+    label TEXT NOT NULL,
+    created_at BIGINT NOT NULL
   )`);
   schemaReady = true;
 }
@@ -328,6 +374,10 @@ export function createServer() {
       "SELECT COUNT(*)::int AS total FROM user_tasks WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'ad_%'",
       [uid, today]
     );
+    const wheelAdRow = await queryOne<{ total: number }>(
+      "SELECT COUNT(*)::int AS total FROM user_tasks WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'wad_%'",
+      [uid, today]
+    );
     const announcements = await query<{ id: number; title: string; body: string; created_at: number }>(
       "SELECT id, title, body, created_at FROM announcements ORDER BY id DESC LIMIT 15"
     );
@@ -380,6 +430,9 @@ export function createServer() {
       verifyBonus: VERIFY_BONUS,
       adReward: AD_REWARD,
       adDailyLimit: AD_DAILY_LIMIT,
+      wheelAdDailyLimit: WHEEL_AD_DAILY_LIMIT,
+      wheelSectors: WHEEL_SECTORS.map(({ type, value, label, color }) => ({ type, value, label, color })),
+      spinPacks: SPIN_PACKS,
       adsGramBlockId: (process.env.ADSGRAM_BLOCK_ID || "").trim(),
       shopPacks: SHOP_PACKS,
       offers,
@@ -398,10 +451,13 @@ export function createServer() {
         id: Number(user.telegram_id),
         firstName: user.first_name,
         balance,
+        spinTickets: Number(user.spin_tickets || 0),
+        wheelAdsToday: wheelAdRow?.total ?? 0,
         walletPyroBalance,
         levelBalance,
         tonWallet: user.ton_wallet,
         isVerified: Boolean(user.is_verified),
+        walletLocked: Boolean(user.is_verified) || withdrawRows.length > 0,
         totalWithdrawn: wSumRow?.paid ?? 0,
         pendingWithdrawn: wSumRow?.pending ?? 0,
         withdrawals: withdrawRows.map((w) => ({ ...w, created_at: Number(w.created_at) })),
@@ -425,25 +481,29 @@ export function createServer() {
     if (!receiver) return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
     const uid = req.telegramUser!.id;
     const { packId } = req.body as { packId?: string };
-    const pack = SHOP_PACKS.find((p) => p.id === packId) || OFFER_PACKS.find((o) => o.id === packId);
-    if (!pack) return res.status(404).json({ error: "Package not found" });
+    const shopPack = SHOP_PACKS.find((p) => p.id === packId) || OFFER_PACKS.find((o) => o.id === packId);
+    const spinPack = !shopPack ? SPIN_PACKS.find((s) => s.id === packId) : undefined;
+    if (!shopPack && !spinPack) return res.status(404).json({ error: "Package not found" });
 
-    if (pack.id === "o_double") {
+    if (shopPack?.id === "o_double") {
       const used = await queryOne("SELECT id FROM shop_orders WHERE telegram_id = $1 AND pack_id = 'o_double' AND status = 'paid' LIMIT 1", [uid]);
       if (used) return res.status(400).json({ error: "لقد استفدت من عرض ضعف الكمية مسبقاً" });
     }
-    if (pack.id === "o_rare") {
+    if (shopPack?.id === "o_rare") {
       const soldRow = await queryOne<{ total: number }>("SELECT COUNT(*)::int AS total FROM shop_orders WHERE pack_id = 'o_rare' AND status = 'paid'");
       if ((soldRow?.total ?? 0) >= RARE_OFFER_LIMIT) {
         return res.status(400).json({ error: "عذراً، نفدت كمية عرض الندرة (20/20)" });
       }
     }
 
+    const pack = shopPack || spinPack!;
+    const amountVal = shopPack ? shopPack.pyro : spinPack!.tickets;
     const now = Math.floor(Date.now() / 1000);
-    const memo = `shop_${pack.id}_${uid}_${now}`;
+    const rand = crypto.randomBytes(3).toString("hex");
+    const memo = `shop_${pack.id}_${uid}_${now}_${rand}`;
     const row = await queryOne<{ id: number }>(
       "INSERT INTO shop_orders (telegram_id, pack_id, ton_amount, pyro_amount, memo, status, created_at) VALUES ($1, $2, $3, $4, $5, 'pending', $6) RETURNING id",
-      [uid, pack.id, pack.nano, pack.pyro, memo, now]
+      [uid, pack.id, pack.nano, amountVal, memo, now]
     );
     const payload = beginCell().storeUint(0, 32).storeStringTail(memo).endCell().toBoc().toString("base64");
     res.json({ orderId: Number(row?.id), receiver, amount: pack.nano, payload, memo, pack });
@@ -461,7 +521,14 @@ export function createServer() {
       orderId ? [orderId, uid] : [uid]
     );
     if (!order) return res.status(404).json({ error: "Order not found" });
-    if (order.status === "paid") return res.json({ paid: true, already: true, pyro: Number(order.pyro_amount) });
+    const isSpinOrder = SPIN_PACKS.some((s) => s.id === order.pack_id);
+    if (order.status === "paid") {
+      return res.json(
+        isSpinOrder
+          ? { paid: true, already: true, tickets: Number(order.pyro_amount) }
+          : { paid: true, already: true, pyro: Number(order.pyro_amount) }
+      );
+    }
 
     const headers: Record<string, string> = {};
     if (process.env.TONCENTER_API_KEY) headers["X-API-Key"] = process.env.TONCENTER_API_KEY;
@@ -474,7 +541,7 @@ export function createServer() {
       if (val >= Number(order.ton_amount) && msg === order.memo && txHash) {
         const client = await pool.connect();
         let credited = false;
-        let finalPyro = Number(order.pyro_amount);
+        let finalAmount = Number(order.pyro_amount);
         let refId: number | null = null;
         let refComm = 0;
         let buyerName = "صديقك";
@@ -483,24 +550,31 @@ export function createServer() {
           const used = await client.query("SELECT id FROM shop_orders WHERE tx_hash = $1", [txHash]);
           if (used.rowCount && used.rowCount > 0) { await client.query("ROLLBACK"); continue; }
           if (order.pack_id === "o_box") {
-            finalPyro = rollMysteryBox();
+            finalAmount = rollMysteryBox();
           }
           const upd = await client.query(
             "UPDATE shop_orders SET status = 'paid', tx_hash = $1, paid_at = $2, pyro_amount = $3 WHERE id = $4 AND status = 'pending'",
-            [txHash, Math.floor(Date.now() / 1000), finalPyro, order.id]
+            [txHash, Math.floor(Date.now() / 1000), finalAmount, order.id]
           );
           if (upd.rowCount && upd.rowCount > 0) {
-            const uUpd = await client.query(
-              "UPDATE users SET balance = balance + $1 WHERE telegram_id = $2 RETURNING referrer_id, first_name",
-              [finalPyro, uid]
-            );
-            const buyer = uUpd.rows[0];
-            if (buyer?.referrer_id) {
-              refComm = Math.floor(finalPyro * 0.1);
-              if (refComm > 0) {
-                await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [refComm, Number(buyer.referrer_id)]);
-                refId = Number(buyer.referrer_id);
-                buyerName = buyer.first_name || "صديقك";
+            if (isSpinOrder) {
+              await client.query(
+                "UPDATE users SET spin_tickets = COALESCE(spin_tickets, 0) + $1 WHERE telegram_id = $2",
+                [finalAmount, uid]
+              );
+            } else {
+              const uUpd = await client.query(
+                "UPDATE users SET balance = balance + $1 WHERE telegram_id = $2 RETURNING referrer_id, first_name",
+                [finalAmount, uid]
+              );
+              const buyer = uUpd.rows[0];
+              if (buyer?.referrer_id) {
+                refComm = Math.floor(finalAmount * 0.1);
+                if (refComm > 0) {
+                  await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [refComm, Number(buyer.referrer_id)]);
+                  refId = Number(buyer.referrer_id);
+                  buyerName = buyer.first_name || "صديقك";
+                }
               }
             }
             credited = true;
@@ -511,15 +585,94 @@ export function createServer() {
         if (credited) {
           const adminId = (process.env.ADMIN_TELEGRAM_ID || "").trim();
           const tonVal = Number(order.ton_amount) / 1e9;
-          if (adminId) sendTgMsg(adminId, `🛒 <b>عملية شراء جديدة!</b> (${escapeHtml(order.pack_id)})\n👤 ID: <code>${uid}</code>\n💎 دفع: <b>${tonVal} TON</b>\n🪙 حصل على: <b>${finalPyro.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>`);
+          if (isSpinOrder) {
+            if (adminId) sendTgMsg(adminId, `🎡 <b>شراء لفات عجلة الحظ!</b> (${escapeHtml(order.pack_id)})\n👤 ID: <code>${uid}</code>\n💎 دفع: <b>${tonVal} TON</b>\n🎟️ حصل على: <b>${finalAmount} لفة</b>`);
+            return res.json({ paid: true, tickets: finalAmount });
+          }
+          if (adminId) sendTgMsg(adminId, `🛒 <b>عملية شراء جديدة!</b> (${escapeHtml(order.pack_id)})\n👤 ID: <code>${uid}</code>\n💎 دفع: <b>${tonVal} TON</b>\n🪙 حصل على: <b>${finalAmount.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>`);
           if (refId && refComm > 0) {
             sendTgMsg(refId, `💸 <b>عمولة شراء صديق!</b>\nقام <b>${escapeHtml(buyerName)}</b> بالشراء من المتجر.\n🎁 حصلت على عمولة 10%: <b>+${refComm.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>!`);
           }
-          return res.json({ paid: true, pyro: finalPyro });
+          return res.json({ paid: true, pyro: finalAmount });
         }
       }
     }
     res.json({ paid: false, pending: true });
+  }));
+
+  app.post("/api/wheel/ad-claim", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const today = new Date().toISOString().slice(0, 10);
+    const adRow = await queryOne<{ total: number }>(
+      "SELECT COUNT(*)::int AS total FROM user_tasks WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'wad_%'",
+      [uid, today]
+    );
+    const watched = adRow?.total ?? 0;
+    if (watched >= WHEEL_AD_DAILY_LIMIT) return res.status(400).json({ error: "اكتمل الحد اليومي للفات الإعلانات (3/3)" });
+
+    const taskId = `wad_${watched + 1}`;
+    await dbReady;
+    const client = await pool.connect();
+    let tickets = 0;
+    try {
+      await client.query("BEGIN");
+      const ins = await client.query(
+        "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, $4) ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
+        [uid, taskId, Math.floor(Date.now() / 1000), today]
+      );
+      if (ins.rowCount === 0) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Already claimed" }); }
+      const u = await client.query(
+        "UPDATE users SET spin_tickets = COALESCE(spin_tickets, 0) + 1 WHERE telegram_id = $1 RETURNING spin_tickets",
+        [uid]
+      );
+      tickets = Number(u.rows[0]?.spin_tickets || 0);
+      await client.query("COMMIT");
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+    res.json({ claimed: true, spinTickets: tickets, wheelAdsToday: watched + 1 });
+  }));
+
+  app.post("/api/wheel/spin", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    await dbReady;
+    const client = await pool.connect();
+    const sectorIndex = pickWheelIndex();
+    const sector = WHEEL_SECTORS[sectorIndex];
+    let spinTickets = 0;
+    let balance = 0;
+    try {
+      await client.query("BEGIN");
+      const uRes = await client.query("SELECT spin_tickets, balance FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
+      const u = uRes.rows[0];
+      if (!u || Number(u.spin_tickets || 0) < 1) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "لا توجد لديك لفات متاحة حالياً" });
+      }
+      if (sector.type === "free_spin") {
+        spinTickets = Number(u.spin_tickets || 0);
+        balance = Number(u.balance || 0);
+      } else {
+        const upd = await client.query(
+          "UPDATE users SET spin_tickets = spin_tickets - 1, balance = balance + $1 WHERE telegram_id = $2 RETURNING spin_tickets, balance",
+          [sector.value, uid]
+        );
+        spinTickets = Number(upd.rows[0].spin_tickets);
+        balance = Number(upd.rows[0].balance);
+      }
+      await client.query(
+        "INSERT INTO spin_history (telegram_id, prize_type, prize_value, label, created_at) VALUES ($1, $2, $3, $4, $5)",
+        [uid, sector.type, sector.value, sector.label, Math.floor(Date.now() / 1000)]
+      );
+      await client.query("COMMIT");
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+
+    res.json({
+      sectorIndex,
+      prizeType: sector.type,
+      prizeValue: sector.value,
+      label: sector.label,
+      spinTickets,
+      balance,
+    });
   }));
 
   app.post("/api/withdraw", wrap(async (req, res) => {
@@ -539,6 +692,33 @@ export function createServer() {
       if (!u || !u.is_verified) { await client.query("ROLLBACK"); return res.status(403).json({ error: "السحب متاح للمحافظ الموثّقة فقط" }); }
       wallet = String(u.ton_wallet || "").trim();
       if (!wallet) { await client.query("ROLLBACK"); return res.status(400).json({ error: "يرجى ربط محفظة TON أولاً" }); }
+
+      let parsedWallet: Address;
+      try {
+        parsedWallet = Address.parse(wallet);
+      } catch {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "عنوان المحفظة غير صالح" });
+      }
+      const rawAddr = parsedWallet.toRawString();
+      const ufAddr = parsedWallet.toString({ urlSafe: true, bounceable: false });
+
+      const otherUsers = await client.query<{ ton_wallet: string }>(
+        "SELECT ton_wallet FROM users WHERE telegram_id <> $1 AND ton_wallet IS NOT NULL AND ton_wallet <> ''",
+        [uid]
+      );
+      const otherWithdraws = await client.query<{ wallet_address: string }>(
+        "SELECT DISTINCT wallet_address FROM withdrawals WHERE telegram_id <> $1 AND wallet_address IS NOT NULL AND wallet_address <> ''",
+        [uid]
+      );
+      const conflict =
+        otherUsers.rows.some((r) => sameTonAddress(r.ton_wallet, rawAddr, ufAddr)) ||
+        otherWithdraws.rows.some((r) => sameTonAddress(r.wallet_address, rawAddr, ufAddr));
+      if (conflict) {
+        await client.query("ROLLBACK");
+        return res.status(403).json({ error: "هذه المحفظة مرتبطة بحساب أو سحوبات أخرى ولا يمكن السحب إليها" });
+      }
+
       const pendRes = await client.query("SELECT id FROM withdrawals WHERE telegram_id = $1 AND status = 'pending' LIMIT 1", [uid]);
       if (pendRes.rowCount && pendRes.rowCount > 0) { await client.query("ROLLBACK"); return res.status(400).json({ error: "لديك طلب سحب قيد المراجعة بالفعل" }); }
       const balance = Math.floor(Number(u.balance || 0));
@@ -548,7 +728,7 @@ export function createServer() {
       await client.query("UPDATE users SET balance = balance - $1 WHERE telegram_id = $2", [finalAmount, uid]);
       const ins = await client.query(
         "INSERT INTO withdrawals (telegram_id, wallet_address, amount, status, created_at) VALUES ($1, $2, $3, 'pending', $4) RETURNING id",
-        [uid, wallet, finalAmount, Math.floor(Date.now() / 1000)]
+        [uid, ufAddr, finalAmount, Math.floor(Date.now() / 1000)]
       );
       createdId = Number(ins.rows[0].id);
       userName = u.first_name || "مستخدم";
@@ -717,25 +897,34 @@ export function createServer() {
     let walletBonus = NEW_REF_WALLET_BONUS;
     try {
       await client.query("BEGIN");
-      const otherWallets = await client.query<{ telegram_id: any; ton_wallet: string }>(
-        "SELECT telegram_id, ton_wallet FROM users WHERE telegram_id <> $1 AND ton_wallet IS NOT NULL AND ton_wallet <> ''",
-        [uid]
-      );
-      const isDuplicate = otherWallets.rows.some((row) => {
-        try {
-          return Address.parse(String(row.ton_wallet).trim()).toRawString() === rawAddr;
-        } catch {
-          return String(row.ton_wallet).trim() === ufAddr;
-        }
-      });
-      if (isDuplicate) {
+      const uRes = await client.query("SELECT referrer_id, ton_wallet, is_verified, first_name, created_at FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
+      const u = uRes.rows[0];
+      const existingWallet = String(u?.ton_wallet || "").trim();
+      const wdCheck = await client.query("SELECT id FROM withdrawals WHERE telegram_id = $1 LIMIT 1", [uid]);
+      const isLocked = Boolean(u?.is_verified) || (wdCheck.rowCount ?? 0) > 0;
+
+      if (isLocked && existingWallet && !sameTonAddress(existingWallet, rawAddr, ufAddr)) {
         await client.query("ROLLBACK");
-        return res.status(400).json({ error: "هذه المحفظة مرتبطة بحساب آخر بالفعل" });
+        return res.status(403).json({ error: "المحفظة مقفلة على هذا الحساب بعد التوثيق أو السحب" });
       }
 
-      const uRes = await client.query("SELECT referrer_id, ton_wallet, first_name, created_at FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
-      const u = uRes.rows[0];
-      const isFirstWallet = !u?.ton_wallet || !String(u.ton_wallet).trim();
+      const otherWallets = await client.query<{ ton_wallet: string }>(
+        "SELECT ton_wallet FROM users WHERE telegram_id <> $1 AND ton_wallet IS NOT NULL AND ton_wallet <> ''",
+        [uid]
+      );
+      const otherWithdraws = await client.query<{ wallet_address: string }>(
+        "SELECT DISTINCT wallet_address FROM withdrawals WHERE telegram_id <> $1 AND wallet_address IS NOT NULL AND wallet_address <> ''",
+        [uid]
+      );
+      const isDuplicate =
+        otherWallets.rows.some((row) => sameTonAddress(row.ton_wallet, rawAddr, ufAddr)) ||
+        otherWithdraws.rows.some((row) => sameTonAddress(row.wallet_address, rawAddr, ufAddr));
+      if (isDuplicate) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "هذه المحفظة مرتبطة بحساب أو سحوبات أخرى بالفعل" });
+      }
+
+      const isFirstWallet = !existingWallet;
       await client.query("UPDATE users SET ton_wallet = $1 WHERE telegram_id = $2", [ufAddr, uid]);
       if (isFirstWallet && u?.referrer_id) {
         walletBonus = getReferralRewards(u.created_at).wallet;
@@ -744,7 +933,10 @@ export function createServer() {
           [Number(u.referrer_id), `ref_w_${uid}`, Math.floor(Date.now() / 1000)]
         );
         if (ins.rowCount && ins.rowCount > 0) {
-          await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [walletBonus, Number(u.referrer_id)]);
+          await client.query(
+            "UPDATE users SET balance = balance + $1, spin_tickets = COALESCE(spin_tickets, 0) + 1 WHERE telegram_id = $2",
+            [walletBonus, Number(u.referrer_id)]
+          );
           rewardedReferrerId = Number(u.referrer_id);
           inviteeName = u.first_name || "صديقك";
         }
@@ -754,7 +946,7 @@ export function createServer() {
     if (rewardedReferrerId) {
       sendTgMsg(
         rewardedReferrerId,
-        `✅ <b>أصبحت إحالتك نشطة!</b>\nقام <b>${escapeHtml(inviteeName)}</b> بربط محفظته على شبكة TON.\n🎁 تم إضافة <b>+${walletBonus} ${escapeHtml(config.tokenSymbol)}</b> إلى رصيدك!`
+        `✅ <b>أصبحت إحالتك نشطة!</b>\nقام <b>${escapeHtml(inviteeName)}</b> بربط محفظته على شبكة TON.\n🎁 حصلت على <b>+${walletBonus} ${escapeHtml(config.tokenSymbol)}</b> + <b>1 🎡 لفة عجلة الحظ</b>!`
       );
     }
     res.json({ saved: true, address: ufAddr });
@@ -762,6 +954,11 @@ export function createServer() {
 
   app.post("/api/wallet/disconnect", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
+    const u = await queryOne<{ is_verified: number }>("SELECT is_verified FROM users WHERE telegram_id = $1", [uid]);
+    const wd = await queryOne<{ id: number }>("SELECT id FROM withdrawals WHERE telegram_id = $1 LIMIT 1", [uid]);
+    if (u?.is_verified || wd) {
+      return res.status(403).json({ error: "لا يمكن فصل المحفظة بعد التوثيق أو تنفيذ سحب" });
+    }
     await execute("UPDATE users SET ton_wallet = NULL WHERE telegram_id = $1", [uid]);
     res.json({ disconnected: true });
   }));
@@ -845,4 +1042,4 @@ export function createServer() {
   });
 
   return app;
-  }
+}
