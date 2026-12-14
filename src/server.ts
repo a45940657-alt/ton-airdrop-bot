@@ -1,4 +1,4 @@
-import { beginCell } from "@ton/core";
+import { Address, beginCell } from "@ton/core";
 import crypto from "crypto";
 import express, { NextFunction, Request, Response } from "express";
 import path from "path";
@@ -24,7 +24,7 @@ const AD_DAILY_LIMIT = 10;
 const MIN_WITHDRAW = 3000;
 const TOKEN_CONTRACT = process.env.JETTON_MASTER_ADDRESS || "EQC3EbQyeUPx0zpS4W_bGNR333kUpg7Sw8-gwgpzOUMVXXDx";
 const STREAK_REWARDS = [5, 10, 15, 25, 40, 60, 100];
-const REF_MILESTONES: Record<number, number> = { 50: 300, 100: 650, 250: 1500, 500: 3500, 1000: 7500 };
+const REF_MILESTONES: Record<number, number> = { 50: 1500, 100: 3500, 250: 10000, 500: 25000, 1000: 60000 };
 
 const SHOP_PACKS = [
   { id: "p1", ton: 0.5, nano: "500000000", pyro: 500, tier: "bronze" },
@@ -635,6 +635,16 @@ export function createServer() {
     const uid = req.telegramUser!.id;
     const { address } = req.body as { address?: string };
     if (!address) return res.status(400).json({ error: "Missing wallet address" });
+
+    let parsedAddr: Address;
+    try {
+      parsedAddr = Address.parse(address.trim());
+    } catch {
+      return res.status(400).json({ error: "عنوان محفظة TON غير صالح" });
+    }
+    const ufAddr = parsedAddr.toString({ urlSafe: true, bounceable: false });
+    const rawAddr = parsedAddr.toRawString();
+
     await dbReady;
     const client = await pool.connect();
     let rewardedReferrerId: number | null = null;
@@ -642,10 +652,26 @@ export function createServer() {
     let walletBonus = config.referralBonusInviter;
     try {
       await client.query("BEGIN");
+      const otherWallets = await client.query<{ telegram_id: any; ton_wallet: string }>(
+        "SELECT telegram_id, ton_wallet FROM users WHERE telegram_id <> $1 AND ton_wallet IS NOT NULL AND ton_wallet <> ''",
+        [uid]
+      );
+      const isDuplicate = otherWallets.rows.some((row) => {
+        try {
+          return Address.parse(String(row.ton_wallet).trim()).toRawString() === rawAddr;
+        } catch {
+          return String(row.ton_wallet).trim() === ufAddr;
+        }
+      });
+      if (isDuplicate) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "هذه المحفظة مرتبطة بحساب آخر بالفعل" });
+      }
+
       const uRes = await client.query("SELECT referrer_id, ton_wallet, first_name, created_at FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
       const u = uRes.rows[0];
       const isFirstWallet = !u?.ton_wallet || !String(u.ton_wallet).trim();
-      await client.query("UPDATE users SET ton_wallet = $1 WHERE telegram_id = $2", [address, uid]);
+      await client.query("UPDATE users SET ton_wallet = $1 WHERE telegram_id = $2", [ufAddr, uid]);
       if (isFirstWallet && u?.referrer_id) {
         walletBonus = isPromoReferral(u.created_at) ? PROMO_REF_WALLET_BONUS : config.referralBonusInviter;
         const ins = await client.query(
@@ -666,7 +692,7 @@ export function createServer() {
         `✅ <b>أصبحت إحالتك نشطة!</b>\nقام <b>${escapeHtml(inviteeName)}</b> بربط محفظته على شبكة TON.\n🎁 تم إضافة <b>+${walletBonus} ${escapeHtml(config.tokenSymbol)}</b> إلى رصيدك!`
       );
     }
-    res.json({ saved: true, address });
+    res.json({ saved: true, address: ufAddr });
   }));
 
   app.post("/api/verify/start", wrap(async (req, res) => {
