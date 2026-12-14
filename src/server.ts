@@ -22,6 +22,7 @@ const PROMO_REF_VERIFY_BONUS = 250;
 const AD_REWARD = 10;
 const AD_DAILY_LIMIT = 10;
 const MIN_WITHDRAW = 3000;
+const RARE_OFFER_LIMIT = 20;
 const TOKEN_CONTRACT = process.env.JETTON_MASTER_ADDRESS || "EQC3EbQyeUPx0zpS4W_bGNR333kUpg7Sw8-gwgpzOUMVXXDx";
 const STREAK_REWARDS = [5, 10, 15, 25, 40, 60, 100];
 const REF_MILESTONES: Record<number, number> = { 50: 1500, 100: 3500, 250: 10000, 500: 25000, 1000: 60000 };
@@ -38,6 +39,20 @@ const SHOP_PACKS = [
   { id: "p9", ton: 75, nano: "75000000000", pyro: 105000, tier: "diamond" },
   { id: "p10", ton: 100, nano: "100000000000", pyro: 150000, tier: "diamond" },
 ];
+
+const OFFER_PACKS = [
+  { id: "o_double", ton: 1, nano: "1000000000", pyro: 2100, oldPyro: 1050, tier: "gold" },
+  { id: "o_withdraw", ton: 2.5, nano: "2500000000", pyro: 3200, tier: "emerald" },
+  { id: "o_box", ton: 0.5, nano: "500000000", pyro: 550, pyroMin: 550, pyroMax: 2000, tier: "purple" },
+  { id: "o_rare", ton: 3, nano: "3000000000", pyro: 4500, limit: RARE_OFFER_LIMIT, tier: "crimson" },
+];
+
+function rollMysteryBox(): number {
+  const r = Math.random();
+  if (r < 0.70) return 550 + Math.floor(Math.random() * 251); // 550 - 800
+  if (r < 0.92) return 801 + Math.floor(Math.random() * 450); // 801 - 1250
+  return 1251 + Math.floor(Math.random() * 750); // 1251 - 2000
+}
 
 const LEVELS = [
   { level: 1, min: 0, mult: 1 },
@@ -322,10 +337,20 @@ export function createServer() {
       [uid]
     );
     const launchRow = await queryOne<{ value: string }>("SELECT value FROM app_settings WHERE key = 'launch_date'");
-    const [botUsername, walletPyroBalance] = await Promise.all([
+    const [doubleRow, rareRow, botUsername, walletPyroBalance] = await Promise.all([
+      queryOne<{ id: number }>("SELECT id FROM shop_orders WHERE telegram_id = $1 AND pack_id = 'o_double' AND status = 'paid' LIMIT 1", [uid]),
+      queryOne<{ total: number }>("SELECT COUNT(*)::int AS total FROM shop_orders WHERE pack_id = 'o_rare' AND status = 'paid'"),
       getBotUsername(),
       getWalletPyroBalance(user.ton_wallet),
     ]);
+    const rareSold = rareRow?.total ?? 0;
+    const offers = OFFER_PACKS.map((o) => ({
+      ...o,
+      claimed: o.id === "o_double" ? Boolean(doubleRow) : false,
+      sold: o.id === "o_rare" ? rareSold : undefined,
+      remaining: o.id === "o_rare" ? Math.max(0, RARE_OFFER_LIMIT - rareSold) : undefined,
+    }));
+
     const now = Math.floor(Date.now() / 1000);
     const balance = Number(user.balance || 0);
     const levelBalance = balance + walletPyroBalance;
@@ -352,6 +377,7 @@ export function createServer() {
       adDailyLimit: AD_DAILY_LIMIT,
       adsGramBlockId: (process.env.ADSGRAM_BLOCK_ID || "").trim(),
       shopPacks: SHOP_PACKS,
+      offers,
       botUsername,
       launchDate: launchRow?.value || "soon",
       announcements: announcements.map((a) => ({ ...a, created_at: Number(a.created_at) })),
@@ -394,8 +420,20 @@ export function createServer() {
     if (!receiver) return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
     const uid = req.telegramUser!.id;
     const { packId } = req.body as { packId?: string };
-    const pack = SHOP_PACKS.find((p) => p.id === packId);
+    const pack = SHOP_PACKS.find((p) => p.id === packId) || OFFER_PACKS.find((o) => o.id === packId);
     if (!pack) return res.status(404).json({ error: "Package not found" });
+
+    if (pack.id === "o_double") {
+      const used = await queryOne("SELECT id FROM shop_orders WHERE telegram_id = $1 AND pack_id = 'o_double' AND status = 'paid' LIMIT 1", [uid]);
+      if (used) return res.status(400).json({ error: "لقد استفدت من عرض ضعف الكمية مسبقاً" });
+    }
+    if (pack.id === "o_rare") {
+      const soldRow = await queryOne<{ total: number }>("SELECT COUNT(*)::int AS total FROM shop_orders WHERE pack_id = 'o_rare' AND status = 'paid'");
+      if ((soldRow?.total ?? 0) >= RARE_OFFER_LIMIT) {
+        return res.status(400).json({ error: "عذراً، نفدت كمية عرض الندرة (20/20)" });
+      }
+    }
+
     const now = Math.floor(Date.now() / 1000);
     const memo = `shop_${pack.id}_${uid}_${now}`;
     const row = await queryOne<{ id: number }>(
@@ -431,16 +469,35 @@ export function createServer() {
       if (val >= Number(order.ton_amount) && msg === order.memo && txHash) {
         const client = await pool.connect();
         let credited = false;
+        let finalPyro = Number(order.pyro_amount);
+        let refId: number | null = null;
+        let refComm = 0;
+        let buyerName = "صديقك";
         try {
           await client.query("BEGIN");
           const used = await client.query("SELECT id FROM shop_orders WHERE tx_hash = $1", [txHash]);
           if (used.rowCount && used.rowCount > 0) { await client.query("ROLLBACK"); continue; }
+          if (order.pack_id === "o_box") {
+            finalPyro = rollMysteryBox();
+          }
           const upd = await client.query(
-            "UPDATE shop_orders SET status = 'paid', tx_hash = $1, paid_at = $2 WHERE id = $3 AND status = 'pending'",
-            [txHash, Math.floor(Date.now() / 1000), order.id]
+            "UPDATE shop_orders SET status = 'paid', tx_hash = $1, paid_at = $2, pyro_amount = $3 WHERE id = $4 AND status = 'pending'",
+            [txHash, Math.floor(Date.now() / 1000), finalPyro, order.id]
           );
           if (upd.rowCount && upd.rowCount > 0) {
-            await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [Number(order.pyro_amount), uid]);
+            const uUpd = await client.query(
+              "UPDATE users SET balance = balance + $1 WHERE telegram_id = $2 RETURNING referrer_id, first_name",
+              [finalPyro, uid]
+            );
+            const buyer = uUpd.rows[0];
+            if (buyer?.referrer_id) {
+              refComm = Math.floor(finalPyro * 0.1);
+              if (refComm > 0) {
+                await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [refComm, Number(buyer.referrer_id)]);
+                refId = Number(buyer.referrer_id);
+                buyerName = buyer.first_name || "صديقك";
+              }
+            }
             credited = true;
           }
           await client.query("COMMIT");
@@ -449,8 +506,11 @@ export function createServer() {
         if (credited) {
           const adminId = (process.env.ADMIN_TELEGRAM_ID || "").trim();
           const tonVal = Number(order.ton_amount) / 1e9;
-          if (adminId) sendTgMsg(adminId, `🛒 <b>عملية شراء جديدة!</b>\n👤 ID: <code>${uid}</code>\n💎 دفع: <b>${tonVal} TON</b>\n🪙 حصل على: <b>${Number(order.pyro_amount).toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>`);
-          return res.json({ paid: true, pyro: Number(order.pyro_amount) });
+          if (adminId) sendTgMsg(adminId, `🛒 <b>عملية شراء جديدة!</b> (${escapeHtml(order.pack_id)})\n👤 ID: <code>${uid}</code>\n💎 دفع: <b>${tonVal} TON</b>\n🪙 حصل على: <b>${finalPyro.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>`);
+          if (refId && refComm > 0) {
+            sendTgMsg(refId, `💸 <b>عمولة شراء صديق!</b>\nقام <b>${escapeHtml(buyerName)}</b> بالشراء من المتجر.\n🎁 حصلت على عمولة 10%: <b>+${refComm.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>!`);
+          }
+          return res.json({ paid: true, pyro: finalPyro });
         }
       }
     }
