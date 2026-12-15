@@ -169,6 +169,75 @@ export function createBot() {
     } catch {}
   });
 
+  bot.command("user", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
+    const raw = ctx.match?.trim();
+    if (!raw) {
+      return ctx.reply(
+        "⚠️ اكتب معرّف المستخدم أو اليوزرنيم:\n<code>/user 123456789</code>\n<code>/user @username</code>",
+        { parse_mode: "HTML" }
+      );
+    }
+
+    const u = /^\d+$/.test(raw)
+      ? await queryOne<any>("SELECT * FROM users WHERE telegram_id = $1", [Number(raw)])
+      : await queryOne<any>("SELECT * FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1", [raw.replace(/^@/, "")]);
+
+    if (!u) return ctx.reply("❌ لم يتم العثور على هذا المستخدم في البوت.");
+
+    const uid = Number(u.telegram_id);
+    const [refs, wds, orders] = await Promise.all([
+      query<{ telegram_id: string; first_name: string; username: string | null; balance: number; ton_wallet: string | null; is_verified: number }>(
+        "SELECT telegram_id, first_name, username, balance, ton_wallet, is_verified FROM users WHERE referrer_id = $1 ORDER BY balance DESC, created_at DESC",
+        [uid]
+      ),
+      query<{ amount: number; status: string }>("SELECT amount, status FROM withdrawals WHERE telegram_id = $1", [uid]),
+      queryOne<{ total: number; pyro: string }>(
+        "SELECT COUNT(*)::int AS total, COALESCE(SUM(pyro_amount), 0)::bigint AS pyro FROM shop_orders WHERE telegram_id = $1 AND status = 'paid'",
+        [uid]
+      ),
+    ]);
+
+    const activeRefs = refs.filter((r) => Boolean(r.ton_wallet && r.ton_wallet.trim())).length;
+    const verifiedRefs = refs.filter((r) => Boolean(r.ton_wallet && r.ton_wallet.trim() && r.is_verified)).length;
+    const paidWd = wds.filter((w) => w.status === "paid").reduce((s, w) => s + Number(w.amount), 0);
+    const pendWd = wds.filter((w) => w.status === "pending").reduce((s, w) => s + Number(w.amount), 0);
+    const sym = escapeHtml(config.tokenSymbol);
+    const uTag = u.username ? `@${escapeHtml(u.username)}` : "بدون يوزر";
+    const walletTxt = u.ton_wallet ? `<code>${escapeHtml(u.ton_wallet)}</code>` : "غير مربوطة";
+
+    let msg =
+      `👤 <b>تفاصيل المستخدم</b>\n` +
+      `• الاسم: <b>${escapeHtml(u.first_name || "مستخدم")}</b> (${uTag})\n` +
+      `• الـ ID: <code>${uid}</code>\n` +
+      `• التوثيق: ${u.is_verified ? "✅ موثّق" : "⏳ غير موثّق"}\n` +
+      `• المحفظة: ${walletTxt}\n` +
+      `• الرصيد الحالي: <b>${Number(u.balance || 0).toLocaleString()} ${sym}</b>\n` +
+      `• لفات العجلة: <b>${Number(u.spin_tickets || 0)} 🎡</b>\n` +
+      `• المسحوب: <b>${paidWd.toLocaleString()} ${sym}</b> (معلّق: ${pendWd.toLocaleString()})\n` +
+      `• مشتريات المتجر: <b>${orders?.total ?? 0}</b> (${Number(orders?.pyro ?? 0).toLocaleString()} ${sym})\n` +
+      `• المُحيل: ${u.referrer_id ? `<code>${escapeHtml(String(u.referrer_id))}</code>` : "لا يوجد"}\n\n` +
+      `👥 <b>الإحالات (${refs.length})</b> — نشطة: <b>${activeRefs}</b> | موثّقة: <b>${verifiedRefs}</b>\n`;
+
+    if (!refs.length) {
+      msg += "لا توجد إحالات لهذا المستخدم.";
+    } else {
+      const shown = refs.slice(0, 25);
+      msg += shown
+        .map((r, i) => {
+          const st = r.is_verified ? "🛡️" : r.ton_wallet ? "✅" : "⏳";
+          const rTag = r.username ? `@${escapeHtml(r.username)}` : `<code>${r.telegram_id}</code>`;
+          return `${i + 1}. ${st} <b>${escapeHtml(r.first_name || "مستخدم")}</b> (${rTag}) — <b>${Number(r.balance || 0).toLocaleString()} ${sym}</b>`;
+        })
+        .join("\n");
+      if (refs.length > 25) {
+        msg += `\n... و<b>${refs.length - 25}</b> إحالة أخرى.`;
+      }
+    }
+
+    await ctx.reply(msg, { parse_mode: "HTML" });
+  });
+
   bot.command("backup", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
     await ctx.reply("⏳ جاري تجهيز النسخة الاحتياطية لقاعدة البيانات...");
@@ -348,4 +417,4 @@ export function createBot() {
   });
 
   return bot;
-      }
+  }
