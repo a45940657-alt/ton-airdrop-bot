@@ -360,7 +360,7 @@ async function notifyAdminWithdraw(w: { id: number; uid: number; name: string; u
   });
 }
 
-function verifyTelegramInitData(initData: string, botToken: string) {
+function verifyTelegramInitData(initData: string, botToken: string): { user: { id: number; username?: string; first_name?: string }; startParam: string | null } | null {
   const params = new URLSearchParams(initData);
   const hash = params.get("hash");
   if (!hash) return null;
@@ -370,7 +370,9 @@ function verifyTelegramInitData(initData: string, botToken: string) {
   const expectedHash = crypto.createHmac("sha256", secretKey).update(dataCheckString).digest("hex");
   if (expectedHash !== hash) return null;
   const userJson = params.get("user");
-  return userJson ? JSON.parse(userJson) : null;
+  const user = userJson ? JSON.parse(userJson) : null;
+  if (!user) return null;
+  return { user, startParam: params.get("start_param") || null };
 }
 
 function extractTaskChannel(task: { id: string; url?: string | null }): string | null {
@@ -401,15 +403,32 @@ export function createServer() {
 
   app.use("/api", wrap(async (req, res, next) => {
     const initData = req.header("x-telegram-init-data") || "";
-    const user = verifyTelegramInitData(initData, config.botToken);
-    if (!user) return res.status(401).json({ error: "Unauthorized Telegram session" });
+    const verified = verifyTelegramInitData(initData, config.botToken);
+    if (!verified) return res.status(401).json({ error: "Unauthorized Telegram session" });
+    const { user, startParam } = verified;
     req.telegramUser = user;
     await ensureExtraSchema();
     if (!knownUsers.has(user.id)) {
-      await execute(
-        `INSERT INTO users (telegram_id, username, first_name) VALUES ($1, $2, $3) ON CONFLICT (telegram_id) DO NOTHING`,
-        [user.id, user.username || null, user.first_name || "مستخدم"]
+      let refId: number | null = null;
+      if (startParam && startParam.startsWith("ref_")) {
+        const parsed = Number(startParam.slice(4));
+        if (Number.isInteger(parsed) && parsed > 0 && parsed !== user.id) refId = parsed;
+      }
+      const initialBalance = refId ? config.referralBonusInvitee : 0;
+      const inserted = await queryOne<{ telegram_id: string }>(
+        `INSERT INTO users (telegram_id, username, first_name, balance, referrer_id)
+         VALUES ($1, $2, $3, $4, $5) ON CONFLICT (telegram_id) DO NOTHING RETURNING telegram_id`,
+        [user.id, user.username || null, user.first_name || "مستخدم", initialBalance, refId]
       );
+      if (inserted && refId) {
+        const refName = escapeHtml(user.first_name || "مستخدم");
+        const refTag = user.username ? ` (@${escapeHtml(user.username)})` : "";
+        sendTgMsg(
+          refId,
+          `🎉 <b>إحالة جديدة!</b>\nانضم <b>${refName}</b>${refTag} إلى البوت عبر رابط الإحالة الخاص بك.\n` +
+            `💡 ستحصل على <b>+${NEW_REF_WALLET_BONUS} ${escapeHtml(config.tokenSymbol)} + 🎡 لفة عجلة حظ</b> فور ربط محفظة TON + <b>+${NEW_REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند توثيقها!`
+        );
+      }
       if (knownUsers.size > 10000) knownUsers.clear();
       knownUsers.add(user.id);
     }
@@ -1150,4 +1169,4 @@ export function createServer() {
   });
 
   return app;
-   }
+    }
