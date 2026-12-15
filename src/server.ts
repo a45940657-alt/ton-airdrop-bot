@@ -430,7 +430,7 @@ export function createServer() {
     ] = await Promise.all([
       queryOne<any>("SELECT * FROM users WHERE telegram_id = $1", [uid]),
       query<{ first_name: string; username: string | null; ton_wallet: string | null; is_verified: number; created_at: any }>(
-        "SELECT first_name, username, ton_wallet, is_verified, created_at FROM users WHERE referrer_id = $1 ORDER BY created_at DESC LIMIT 50",
+        "SELECT first_name, username, ton_wallet, is_verified, created_at FROM users WHERE referrer_id = $1 ORDER BY created_at DESC",
         [uid]
       ),
       query<{ task_id: string; day_key: string }>(
@@ -907,21 +907,34 @@ export function createServer() {
 
   app.post("/api/mine", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
+    const preUser = await queryOne<{ ton_wallet: string | null }>("SELECT ton_wallet FROM users WHERE telegram_id = $1", [uid]);
+    const walletPyro = await getWalletPyroBalance(preUser?.ton_wallet);
+    await dbReady;
+    const client = await pool.connect();
     const now = Math.floor(Date.now() / 1000);
-    const user = await queryOne<{ last_mine_at: number; balance: number; ton_wallet: string | null }>(
-      "SELECT last_mine_at, balance, ton_wallet FROM users WHERE telegram_id = $1",
-      [uid]
-    );
-    const balance = Number(user?.balance || 0);
-    const walletPyro = await getWalletPyroBalance(user?.ton_wallet);
     const cool = config.miningCooldownSeconds;
-    const lastMine = Number(user?.last_mine_at || 0);
-    const elapsed = lastMine > 0 ? Math.min(cool, Math.max(0, now - lastMine)) : cool;
-    const levelInfo = getLevelInfo(balance + walletPyro, config.miningReward);
-    const reward = Math.floor((elapsed / cool) * levelInfo.reward);
-    if (reward < 1) return res.status(429).json({ error: "ينتظر التعدين تجميع 1 نقطة على الأقل" });
-    const newBalance = balance + reward;
-    await execute("UPDATE users SET balance = $1, last_mine_at = $2 WHERE telegram_id = $3", [newBalance, now, uid]);
+    let reward = 0;
+    let newBalance = 0;
+    try {
+      await client.query("BEGIN");
+      const uRes = await client.query<{ last_mine_at: number; balance: number }>(
+        "SELECT last_mine_at, balance FROM users WHERE telegram_id = $1 FOR UPDATE",
+        [uid]
+      );
+      const user = uRes.rows[0];
+      const balance = Number(user?.balance || 0);
+      const lastMine = Number(user?.last_mine_at || 0);
+      const elapsed = lastMine > 0 ? Math.min(cool, Math.max(0, now - lastMine)) : cool;
+      const levelInfo = getLevelInfo(balance + walletPyro, config.miningReward);
+      reward = Math.floor((elapsed / cool) * levelInfo.reward);
+      if (reward < 1) {
+        await client.query("ROLLBACK");
+        return res.status(429).json({ error: "ينتظر التعدين تجميع 1 نقطة على الأقل" });
+      }
+      newBalance = balance + reward;
+      await client.query("UPDATE users SET balance = $1, last_mine_at = $2 WHERE telegram_id = $3", [newBalance, now, uid]);
+      await client.query("COMMIT");
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
     res.json({ reward, balance: newBalance, secondsUntilNextMine: cool, level: getLevelInfo(newBalance + walletPyro, config.miningReward) });
   }));
 
