@@ -231,7 +231,7 @@
   <script>
     const tg=window.Telegram?.WebApp; if(tg){tg.ready();tg.expand();}
     const initData=tg?.initData||"", tgUser=tg?.initDataUnsafe?.user||{}, sl=localStorage.getItem("app_lang");
-    let lang=["ar","en","ru"].includes(sl)?sl:"ar", st={symbol:"PYRO",elapsed:0,cool:86400,refLink:"",contract:"EQC3EbQyeUPx0zpS4W_bGNR333kUpg7Sw8-gwgpzOUMVXXDx",me:null,tasks:[],pendingOrderId:null,buying:false,spinning:false,wheelDeg:0}, timer=null, tc=null;
+    let lang=["ar","en","ru"].includes(sl)?sl:"ar", st={symbol:"PYRO",elapsed:0,cool:86400,refLink:"",contract:"EQC3EbQyeUPx0zpS4W_bGNR333kUpg7Sw8-gwgpzOUMVXXDx",me:null,tasks:[],pendingOrderId:null,buying:false,mining:false,spinning:false,wheelDeg:0}, timer=null, tc=null;
     const ti=l=>l<=10?"🥉":l<=20?"🥈":l<=30?"🥇":l<=40?"💎":"👑";
     const toUF=a=>{if(!a)return"";try{if(a.includes(":")&&window.TON_CONNECT_UI?.toUserFriendlyAddress)return TON_CONNECT_UI.toUserFriendlyAddress(a)}catch{}return a};
     const shAddr=(a,n=4)=>{const u=toUF(a);return u?`${u.slice(0,n)}...${u.slice(-4)}`:""};
@@ -367,7 +367,8 @@
       const p=Math.min(100,Math.max(2,Math.round(ratio*100)));
       rw.style.background=full?"conic-gradient(var(--gold) 0%, var(--pri2) 100%)":`conic-gradient(var(--gold) ${p}%, rgba(255,255,255,.08) ${p}%)`;
       dot.className=full?"dot":"dot wait";stt.textContent=full?tr("rdy"):tr("mng");
-      if(claimable>=1){b.disabled=false;b.textContent=tr("mn",claimable,st.symbol);}
+      if(st.mining){b.disabled=true;b.textContent=tr("mw");}
+      else if(claimable>=1){b.disabled=false;b.textContent=tr("mn",claimable,st.symbol);}
       else{b.disabled=true;b.textContent=tr("mw");}
     }
     function renderCheckin(ck,sym){
@@ -456,7 +457,7 @@
     async function loadMe(){try{renderMe(await api("/api/me"));if(timer)clearInterval(timer);timer=setInterval(()=>{if(st.elapsed<st.cool){st.elapsed++;updMine()}updLaunch();if(document.getElementById("offersModal").classList.contains("open"))updVipOfferTimer()},1000)}catch(e){toast(e.message,"error")}}
     async function copyRefLink(){if(!st.refLink)return;try{await navigator.clipboard.writeText(st.refLink);toast(tr("cp"))}catch{toast(tr("cm"),"error")}}
     function shareRefLink(){if(!st.refLink)return;const u=`https://t.me/share/url?url=${encodeURIComponent(st.refLink)}&text=${encodeURIComponent(tr("sh",st.symbol))}`;tg?.openTelegramLink?tg.openTelegramLink(u):window.open(u,"_blank")}
-    async function doMine(){try{const r=await api("/api/mine",{method:"POST"});toast(tr("mo",r.reward,st.symbol));await loadMe()}catch(e){toast(e.message,"error")}}
+    async function doMine(){if(st.mining)return;st.mining=true;updMine();try{const r=await api("/api/mine",{method:"POST"});toast(tr("mo",r.reward,st.symbol));await loadMe()}catch(e){toast(e.message,"error")}finally{st.mining=false;updMine()}}
     function openTaskUrl(id,u){localStorage.setItem("opened_"+id,"1");(u.includes("t.me/")&&tg?.openTelegramLink)?tg.openTelegramLink(u):(tg?.openLink?tg.openLink(u):window.open(u,"_blank"))}
     async function claimTask(id,hu,vt){if(hu&&!vt&&!localStorage.getItem("opened_"+id)){toast(tr("of"),"error");return}try{const r=await api(`/api/tasks/${encodeURIComponent(id)}/claim`,{method:"POST"});toast(tr("to",r.reward,st.symbol));await Promise.all([loadMe(),loadTasks()])}catch(e){toast(e.message,"error")}}
     function renderTasks(tasks){
@@ -465,8 +466,8 @@
       c.innerHTML=list.map(t=>{const hu=Boolean(t.url&&t.url.trim()),ico=(t.verify_telegram||t.url?.includes("t.me"))?"✈️":"🔗",right=t.completed?`<div class="done-pill">${tr("dn")}</div>`:(hu?`<button class="btn btn-outline btn-sm" onclick='openTaskUrl(${JSON.stringify(t.id)},${JSON.stringify(t.url)})'>${tr("op")}</button><button class="btn btn-sm" onclick='claimTask(${JSON.stringify(t.id)},true,${Boolean(t.verify_telegram)})'>${tr("vc")}</button>`:`<button class="btn btn-sm" onclick='claimTask(${JSON.stringify(t.id)},false,false)'>${tr("co")}</button>`);return `<div class="task-item"><div class="task-l"><div class="ico-box">${ico}</div><div style="min-width:0"><div class="task-title">${esc(t.title)}</div><div class="task-rwd">+${t.reward} ${esc(st.symbol)}</div></div></div><div class="task-r">${right}</div></div>`}).join("");
     }
     async function loadTasks(){try{renderTasks((await api("/api/tasks")).tasks)}catch(e){document.getElementById("tasksList").innerHTML=`<div style="color:var(--err)">${esc(e.message)}</div>`}}
-    applyLang();loadMe();loadTasks();
-    try{tc=new TON_CONNECT_UI.TonConnectUI({manifestUrl:location.origin+"/tonconnect-manifest.json",buttonRootId:"ton-connect"});tc.onStatusChange(async w=>{if(w?.account?.address){const uf=toUF(w.account.address);try{await api("/api/wallet",{method:"POST",body:JSON.stringify({address:uf})});toast(tr("wo"));await loadMe()}catch(e){toast(e.message,"error")}}})}catch(e){}
+    applyLang();const meReady=loadMe();loadTasks();
+    try{tc=new TON_CONNECT_UI.TonConnectUI({manifestUrl:location.origin+"/tonconnect-manifest.json",buttonRootId:"ton-connect"});tc.onStatusChange(async w=>{if(w?.account?.address){const uf=toUF(w.account.address);await meReady;if(st.me?.user?.tonWallet&&toUF(st.me.user.tonWallet)===uf)return;try{await api("/api/wallet",{method:"POST",body:JSON.stringify({address:uf})});toast(tr("wo"));await loadMe()}catch(e){toast(e.message,"error")}}})}catch(e){}
     async function checkVerify(m=false){try{const r=await api("/api/verify/check",{method:"POST"});if(r.verified){toast(tr("vok",st.symbol));await loadMe();return true}if(m)toast(tr("vno"),"error")}catch(e){if(m)toast(e.message,"error")}return false}
     async function payVerify(){if(!tc?.wallet?.account?.address){toast(tr("vcw"),"error");return}try{const d=await api("/api/verify/start",{method:"POST"});await tc.sendTransaction({validUntil:Math.floor(Date.now()/1000)+300,messages:[{address:d.receiver,amount:d.amount,payload:d.payload}]});toast(tr("vwait"));for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,4500));if(await checkVerify(false))return}toast(tr("vno"),"error")}catch(e){toast(e.message,"error")}}
   </script>
