@@ -256,50 +256,6 @@ async function getSharedMeta() {
   return sharedMetaCache;
 }
 
-const LEADERBOARD_TTL = 300000;
-let leaderboardCache: {
-  exp: number;
-  topBalance: { id: number; name: string; username: string | null; verified: boolean; balance: number }[];
-  topRefs: { id: number; name: string; username: string | null; verified: boolean; activeRefs: number }[];
-} | null = null;
-
-async function getCachedLeaderboard() {
-  const now = Date.now();
-  if (leaderboardCache && leaderboardCache.exp > now) return leaderboardCache;
-  const [balRows, refRows] = await Promise.all([
-    query<{ telegram_id: string; first_name: string; username: string | null; is_verified: number; balance: number }>(
-      "SELECT telegram_id, first_name, username, is_verified, balance FROM users ORDER BY balance DESC LIMIT 20"
-    ),
-    query<{ telegram_id: string; first_name: string; username: string | null; is_verified: number; active_refs: number }>(
-      `SELECT r.telegram_id, r.first_name, r.username, r.is_verified, COUNT(u.telegram_id)::int AS active_refs
-       FROM users u
-       JOIN users r ON r.telegram_id = u.referrer_id
-       WHERE u.ton_wallet IS NOT NULL AND u.ton_wallet <> ''
-       GROUP BY r.telegram_id, r.first_name, r.username, r.is_verified
-       ORDER BY active_refs DESC
-       LIMIT 20`
-    ),
-  ]);
-  leaderboardCache = {
-    exp: now + LEADERBOARD_TTL,
-    topBalance: balRows.map((r) => ({
-      id: Number(r.telegram_id),
-      name: r.first_name || "مستخدم",
-      username: r.username || null,
-      verified: Boolean(r.is_verified),
-      balance: Number(r.balance || 0),
-    })),
-    topRefs: refRows.map((r) => ({
-      id: Number(r.telegram_id),
-      name: r.first_name || "مستخدم",
-      username: r.username || null,
-      verified: Boolean(r.is_verified),
-      activeRefs: Number(r.active_refs || 0),
-    })),
-  };
-  return leaderboardCache;
-}
-
 let tasksCache: { exp: number; rows: any[] } | null = null;
 async function getCachedTasks() {
   const now = Date.now();
@@ -458,11 +414,6 @@ export function createServer() {
       knownUsers.add(user.id);
     }
     next();
-  }));
-
-  app.get("/api/leaderboard", wrap(async (_req, res) => {
-    const lb = await getCachedLeaderboard();
-    res.json({ topBalance: lb.topBalance, topRefs: lb.topRefs });
   }));
 
   app.get("/api/me", wrap(async (req, res) => {
@@ -1186,4 +1137,4 @@ export function createServer() {
   });
 
   return app;
-    }
+   }
