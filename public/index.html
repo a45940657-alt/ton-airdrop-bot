@@ -15,6 +15,7 @@
     .user-box{display:flex;align-items:center;gap:10px;min-width:0}
     .avatar{width:44px;height:44px;border-radius:50%;border:2px solid var(--gold);box-shadow:0 0 14px rgba(245,158,11,.4);background:#16070a;display:flex;align-items:center;justify-content:center;font-weight:800;font-size:16px;overflow:hidden;flex-shrink:0}
     .avatar img{width:100%;height:100%;object-fit:cover}.uname{font-size:15px;font-weight:800;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.uhandle{font-size:12px;color:var(--mut);direction:ltr;text-align:start}
+    .uid-btn{background:none;border:none;padding:0;margin-top:2px;color:#fcd34d;font-size:11px;font-weight:700;cursor:pointer;direction:ltr;text-align:start;display:inline-flex;align-items:center;gap:4px}
     .top-right{display:flex;flex-direction:column;align-items:flex-end;gap:4px;flex-shrink:0}.top-pills{display:flex;align-items:center;gap:6px;position:relative}
     .w-pill,.lang-btn{background:#1c090d;color:var(--txt);border:1px solid var(--bd);border-radius:999px;padding:4px 10px;font-size:11px;font-weight:700;cursor:pointer}.w-pill{color:#fcd34d;direction:ltr}
     .lang-menu{display:none;position:absolute;top:30px;inset-inline-end:0;min-width:126px;background:#16070a;border:1px solid var(--bd);border-radius:12px;box-shadow:0 10px 25px rgba(0,0,0,.7);overflow:hidden;z-index:90}.lang-menu.open{display:block}
@@ -118,7 +119,7 @@
 <body>
   <div id="toast" class="toast"></div>
   <div class="topbar">
-    <div class="user-box"><div id="avatarBox" class="avatar">U</div><div style="min-width:0"><div id="welcomeText" class="uname">...</div><div id="uHandle" class="uhandle">@user</div></div></div>
+    <div class="user-box"><div id="avatarBox" class="avatar">U</div><div style="min-width:0"><div id="welcomeText" class="uname">...</div><div id="uHandle" class="uhandle">@user</div><button id="uIdBtn" class="uid-btn" onclick="copyMyId()">ID: ... 📋</button></div></div>
     <div class="top-right">
       <div class="top-pills">
         <button id="topWalletBtn" class="w-pill" onclick="switchTab('wallet',document.getElementById('nav-wallet'))">💳 Connect</button>
@@ -382,10 +383,12 @@
     function renderMe(d){
       st.me=d;st.symbol=d.tokenSymbol;st.cool=d.miningCooldownSeconds||86400;st.elapsed=d.user.elapsedSeconds??st.cool;
       if(d.tokenContract){st.contract=d.tokenContract;document.getElementById("ctAddr").textContent=d.tokenContract;}
-      const avHtml=tgUser.photo_url?`<img src="${tgUser.photo_url}" alt="u">`:(d.user.firstName?.[0]||"U"), nm=d.user.firstName+(d.user.isVerified?" ✅":""), hd=tgUser.username?"@"+tgUser.username:`ID: ${d.user.id}`;
+      const avHtml=tgUser.photo_url?`<img src="${tgUser.photo_url}" alt="u">`:(d.user.firstName?.[0]||"U"), nm=d.user.firstName+(d.user.isVerified?" ✅":""), hd=tgUser.username?"@"+tgUser.username:"";
       document.getElementById("avatarBox").innerHTML=avHtml;document.getElementById("wAvatar").innerHTML=avHtml;
       document.getElementById("welcomeText").textContent=nm;document.getElementById("wName").textContent=nm;
-      document.getElementById("uHandle").textContent=hd;document.getElementById("wHandle").textContent=hd;
+      const uHandleEl=document.getElementById("uHandle");uHandleEl.textContent=hd;uHandleEl.style.display=hd?"block":"none";
+      document.getElementById("uIdBtn").textContent=`ID: ${d.user.id} 📋`;
+      document.getElementById("wHandle").textContent=hd||`ID: ${d.user.id}`;
       document.getElementById("balanceText").textContent=`${d.user.balance} ${d.tokenSymbol}`;
       const wbBadge=document.getElementById("wheelBadge"), tk=d.user.spinTickets||0;
       wbBadge.textContent=tk;wbBadge.classList.toggle("show",tk>0);
@@ -446,6 +449,7 @@
       try{await window.Adsgram.init({blockId:bid}).show();const r=await api("/api/ads/claim",{method:"POST"});toast(tr("adok",r.reward,st.symbol));await loadMe()}catch(e){toast(e.message||"Error","error")}
     }
     function setMaxWd(){if(st.me)document.getElementById("wdAmount").value=Math.floor(st.me.user.balance)}
+    async function copyMyId(){const id=st.me?.user?.id||tgUser?.id;if(!id)return;try{await navigator.clipboard.writeText(String(id));toast(tr("cp"))}catch{toast(tr("cm"),"error")}}
     async function copyContract(){try{await navigator.clipboard.writeText(st.contract);toast(tr("cp"))}catch{toast(tr("cm"),"error")}}
     async function doWithdraw(){
       if(!st.me?.user?.isVerified){toast(tr("wdneedv"),"error");return}
