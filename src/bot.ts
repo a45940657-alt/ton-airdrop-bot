@@ -28,8 +28,8 @@ export function createBot() {
     const payload = ctx.match?.trim();
     let referrerId: number | null = null;
     if (payload && payload.startsWith("ref_")) {
-      const parsed = Number(payload.replace("ref_", ""));
-      if (!Number.isNaN(parsed) && parsed !== user.id) referrerId = parsed;
+      const parsed = Number(payload.slice(4));
+      if (Number.isInteger(parsed) && parsed > 0 && parsed !== user.id) referrerId = parsed;
     }
 
     const existing = await queryOne("SELECT telegram_id FROM users WHERE telegram_id = $1", [user.id]);
@@ -348,4 +348,4 @@ export function createBot() {
   });
 
   return bot;
-  }
+      }
