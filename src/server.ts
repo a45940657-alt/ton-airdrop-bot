@@ -205,6 +205,44 @@ async function ensureExtraSchema() {
   schemaReady = true;
 }
 
+const knownUsers = new Set<number>();
+
+const SHARED_TTL = 60000;
+let sharedMetaCache: {
+  exp: number;
+  announcements: { id: number; title: string; body: string; created_at: number }[];
+  launchDate: string;
+  rareSold: number;
+} | null = null;
+
+async function getSharedMeta() {
+  const now = Date.now();
+  if (sharedMetaCache && sharedMetaCache.exp > now) return sharedMetaCache;
+  const [announcements, launchRow, rareRow] = await Promise.all([
+    query<{ id: number; title: string; body: string; created_at: number }>(
+      "SELECT id, title, body, created_at FROM announcements ORDER BY id DESC LIMIT 15"
+    ),
+    queryOne<{ value: string }>("SELECT value FROM app_settings WHERE key = 'launch_date'"),
+    queryOne<{ total: number }>("SELECT COUNT(*)::int AS total FROM shop_orders WHERE pack_id = 'o_rare' AND status = 'paid'"),
+  ]);
+  sharedMetaCache = {
+    exp: now + SHARED_TTL,
+    announcements: announcements.map((a) => ({ ...a, created_at: Number(a.created_at) })),
+    launchDate: launchRow?.value || "soon",
+    rareSold: rareRow?.total ?? 0,
+  };
+  return sharedMetaCache;
+}
+
+let tasksCache: { exp: number; rows: any[] } | null = null;
+async function getCachedTasks() {
+  const now = Date.now();
+  if (tasksCache && tasksCache.exp > now) return tasksCache.rows;
+  const rows = await query<any>("SELECT * FROM tasks");
+  tasksCache = { exp: now + SHARED_TTL, rows };
+  return rows;
+}
+
 const jettonCache = new Map<string, { val: number; exp: number }>();
 async function getWalletPyroBalance(wallet?: string | null): Promise<number> {
   const w = String(wallet || "").trim();
@@ -345,21 +383,48 @@ export function createServer() {
     if (!user) return res.status(401).json({ error: "Unauthorized Telegram session" });
     req.telegramUser = user;
     await ensureExtraSchema();
-    await execute(
-      `INSERT INTO users (telegram_id, username, first_name) VALUES ($1, $2, $3) ON CONFLICT (telegram_id) DO NOTHING`,
-      [user.id, user.username || null, user.first_name || "مستخدم"]
-    );
+    if (!knownUsers.has(user.id)) {
+      await execute(
+        `INSERT INTO users (telegram_id, username, first_name) VALUES ($1, $2, $3) ON CONFLICT (telegram_id) DO NOTHING`,
+        [user.id, user.username || null, user.first_name || "مستخدم"]
+      );
+      if (knownUsers.size > 10000) knownUsers.clear();
+      knownUsers.add(user.id);
+    }
     next();
   }));
 
   app.get("/api/me", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
     const today = new Date().toISOString().slice(0, 10);
-    const user = await queryOne<any>("SELECT * FROM users WHERE telegram_id = $1", [uid]);
-    const refUsers = await query<{ first_name: string; username: string | null; ton_wallet: string | null; is_verified: number; created_at: any }>(
-      "SELECT first_name, username, ton_wallet, is_verified, created_at FROM users WHERE referrer_id = $1 ORDER BY created_at DESC LIMIT 50",
-      [uid]
-    );
+    const [
+      user,
+      refUsers,
+      userTasksRows,
+      withdrawRows,
+      doubleRow,
+      sharedMeta,
+      botUsername,
+    ] = await Promise.all([
+      queryOne<any>("SELECT * FROM users WHERE telegram_id = $1", [uid]),
+      query<{ first_name: string; username: string | null; ton_wallet: string | null; is_verified: number; created_at: any }>(
+        "SELECT first_name, username, ton_wallet, is_verified, created_at FROM users WHERE referrer_id = $1 ORDER BY created_at DESC LIMIT 50",
+        [uid]
+      ),
+      query<{ task_id: string; day_key: string }>(
+        "SELECT task_id, day_key FROM user_tasks WHERE telegram_id = $1 AND (task_id LIKE 'ref_m_%' OR day_key = $2)",
+        [uid, today]
+      ),
+      query<{ id: number; amount: number; status: string; wallet_address: string; created_at: number }>(
+        "SELECT id, amount, status, wallet_address, created_at FROM withdrawals WHERE telegram_id = $1 ORDER BY id DESC LIMIT 20",
+        [uid]
+      ),
+      queryOne<{ id: number }>("SELECT id FROM shop_orders WHERE telegram_id = $1 AND pack_id = 'o_double' AND status = 'paid' LIMIT 1", [uid]),
+      getSharedMeta(),
+      getBotUsername(),
+    ]);
+
+    const walletPyroBalance = await getWalletPyroBalance(user.ton_wallet);
     const hasWallet = (u: { ton_wallet: string | null }) => Boolean(u.ton_wallet && String(u.ton_wallet).trim());
     const activeRefs = refUsers.filter(hasWallet).length;
     const verifiedRefs = refUsers.filter((u) => hasWallet(u) && Boolean(u.is_verified)).length;
@@ -369,36 +434,15 @@ export function createServer() {
       const vBonus = hasWallet(u) && Boolean(u.is_verified) ? rw.verify : 0;
       return sum + wBonus + vBonus;
     }, 0);
-    const claimedM = await query<{ task_id: string }>("SELECT task_id FROM user_tasks WHERE telegram_id = $1 AND task_id LIKE 'ref_m_%'", [uid]);
-    const adRow = await queryOne<{ total: number }>(
-      "SELECT COUNT(*)::int AS total FROM user_tasks WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'ad_%'",
-      [uid, today]
-    );
-    const wheelAdRow = await queryOne<{ total: number }>(
-      "SELECT COUNT(*)::int AS total FROM user_tasks WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'wad_%'",
-      [uid, today]
-    );
-    const announcements = await query<{ id: number; title: string; body: string; created_at: number }>(
-      "SELECT id, title, body, created_at FROM announcements ORDER BY id DESC LIMIT 15"
-    );
-    const withdrawRows = await query<{ id: number; amount: number; status: string; wallet_address: string; created_at: number }>(
-      "SELECT id, amount, status, wallet_address, created_at FROM withdrawals WHERE telegram_id = $1 ORDER BY id DESC LIMIT 10",
-      [uid]
-    );
-    const wSumRow = await queryOne<{ paid: number; pending: number }>(
-      `SELECT COALESCE(SUM(amount) FILTER (WHERE status = 'paid'), 0)::int AS paid,
-              COALESCE(SUM(amount) FILTER (WHERE status = 'pending'), 0)::int AS pending
-       FROM withdrawals WHERE telegram_id = $1`,
-      [uid]
-    );
-    const launchRow = await queryOne<{ value: string }>("SELECT value FROM app_settings WHERE key = 'launch_date'");
-    const [doubleRow, rareRow, botUsername, walletPyroBalance] = await Promise.all([
-      queryOne<{ id: number }>("SELECT id FROM shop_orders WHERE telegram_id = $1 AND pack_id = 'o_double' AND status = 'paid' LIMIT 1", [uid]),
-      queryOne<{ total: number }>("SELECT COUNT(*)::int AS total FROM shop_orders WHERE pack_id = 'o_rare' AND status = 'paid'"),
-      getBotUsername(),
-      getWalletPyroBalance(user.ton_wallet),
-    ]);
-    const rareSold = rareRow?.total ?? 0;
+
+    const claimedM = userTasksRows.filter((r) => r.task_id.startsWith("ref_m_"));
+    const adsToday = userTasksRows.filter((r) => r.day_key === today && r.task_id.startsWith("ad_")).length;
+    const wheelAdsToday = userTasksRows.filter((r) => r.day_key === today && r.task_id.startsWith("wad_")).length;
+
+    const totalWithdrawn = withdrawRows.filter((w) => w.status === "paid").reduce((s, w) => s + Number(w.amount), 0);
+    const pendingWithdrawn = withdrawRows.filter((w) => w.status === "pending").reduce((s, w) => s + Number(w.amount), 0);
+
+    const rareSold = sharedMeta.rareSold;
     const offers = OFFER_PACKS.map((o) => ({
       ...o,
       claimed: o.id === "o_double" ? Boolean(doubleRow) : false,
@@ -437,8 +481,8 @@ export function createServer() {
       shopPacks: SHOP_PACKS,
       offers,
       botUsername,
-      launchDate: launchRow?.value || "soon",
-      announcements: announcements.map((a) => ({ ...a, created_at: Number(a.created_at) })),
+      launchDate: sharedMeta.launchDate,
+      announcements: sharedMeta.announcements,
       level: levelInfo,
       levels: LEVELS,
       checkin: getCheckinInfo(user),
@@ -452,21 +496,21 @@ export function createServer() {
         firstName: user.first_name,
         balance,
         spinTickets: Number(user.spin_tickets || 0),
-        wheelAdsToday: wheelAdRow?.total ?? 0,
+        wheelAdsToday,
         walletPyroBalance,
         levelBalance,
         tonWallet: user.ton_wallet,
         isVerified: Boolean(user.is_verified),
         walletLocked: Boolean(user.is_verified) || withdrawRows.length > 0,
-        totalWithdrawn: wSumRow?.paid ?? 0,
-        pendingWithdrawn: wSumRow?.pending ?? 0,
-        withdrawals: withdrawRows.map((w) => ({ ...w, created_at: Number(w.created_at) })),
+        totalWithdrawn,
+        pendingWithdrawn,
+        withdrawals: withdrawRows.slice(0, 10).map((w) => ({ ...w, created_at: Number(w.created_at) })),
         referrals: refUsers.length,
         activeReferrals: activeRefs,
         verifiedReferrals: verifiedRefs,
         inactiveReferrals: refUsers.length - activeRefs,
         refEarned,
-        adsWatchedToday: adRow?.total ?? 0,
+        adsWatchedToday: adsToday,
         network: refUsers.slice(0, 20).map((u) => ({ name: u.first_name, username: u.username, active: hasWallet(u), verified: Boolean(u.is_verified) })),
         elapsedSeconds: elapsed,
         minedNow,
@@ -583,6 +627,7 @@ export function createServer() {
         } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
 
         if (credited) {
+          if (order.pack_id === "o_rare") sharedMetaCache = null;
           const adminId = (process.env.ADMIN_TELEGRAM_ID || "").trim();
           const tonVal = Number(order.ton_amount) / 1e9;
           if (isSpinOrder) {
@@ -836,8 +881,10 @@ export function createServer() {
   app.get("/api/tasks", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
     const today = new Date().toISOString().slice(0, 10);
-    const tasks = await query<any>("SELECT * FROM tasks");
-    const doneRows = await query<{ task_id: string }>("SELECT task_id FROM user_tasks WHERE telegram_id = $1 AND (day_key = 'once' OR day_key = $2)", [uid, today]);
+    const [tasks, doneRows] = await Promise.all([
+      getCachedTasks(),
+      query<{ task_id: string }>("SELECT task_id FROM user_tasks WHERE telegram_id = $1 AND (day_key = 'once' OR day_key = $2)", [uid, today]),
+    ]);
     const doneSet = new Set(doneRows.map((r) => r.task_id));
     res.json({
       tasks: tasks.map((t) => ({
@@ -850,7 +897,8 @@ export function createServer() {
 
   app.post("/api/tasks/:id/claim", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
-    const task = await queryOne<any>("SELECT * FROM tasks WHERE id = $1", [req.params.id]);
+    const cached = await getCachedTasks();
+    const task = cached.find((t) => t.id === req.params.id) || (await queryOne<any>("SELECT * FROM tasks WHERE id = $1", [req.params.id]));
     if (!task) return res.status(404).json({ error: "Task not found" });
     if (task.verify_telegram || task.id === "join_channel") {
       const channel = extractTaskChannel(task);
@@ -1042,4 +1090,4 @@ export function createServer() {
   });
 
   return app;
-}
+   }
