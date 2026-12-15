@@ -27,6 +27,8 @@ const AD_DAILY_LIMIT = 10;
 const WHEEL_AD_DAILY_LIMIT = 3;
 const MIN_WITHDRAW = 3000;
 const RARE_OFFER_LIMIT = 20;
+const VIP5_OFFER_LIMIT = 5;
+const VIP5_DURATION_SEC = 86400;
 const TOKEN_CONTRACT = process.env.JETTON_MASTER_ADDRESS || "EQC3EbQyeUPx0zpS4W_bGNR333kUpg7Sw8-gwgpzOUMVXXDx";
 const STREAK_REWARDS = [5, 10, 15, 25, 40, 60, 100];
 const REF_MILESTONES: Record<number, number> = { 50: 1500, 100: 3500, 250: 10000, 500: 25000, 1000: 60000 };
@@ -45,6 +47,7 @@ const SHOP_PACKS = [
 ];
 
 const OFFER_PACKS = [
+  { id: "o_vip5", ton: 5, nano: "5000000000", pyro: 7000, spins: 20, limit: VIP5_OFFER_LIMIT, tier: "vip" },
   { id: "o_double", ton: 1, nano: "1000000000", pyro: 2100, oldPyro: 1050, tier: "gold" },
   { id: "o_withdraw", ton: 2.5, nano: "2500000000", pyro: 3200, tier: "emerald" },
   { id: "o_box", ton: 0.5, nano: "500000000", pyro: 550, pyroMin: 550, pyroMax: 2000, tier: "purple" },
@@ -213,23 +216,42 @@ let sharedMetaCache: {
   announcements: { id: number; title: string; body: string; created_at: number }[];
   launchDate: string;
   rareSold: number;
+  vip5Sold: number;
+  vip5ExpiresAt: number;
 } | null = null;
 
 async function getSharedMeta() {
   const now = Date.now();
   if (sharedMetaCache && sharedMetaCache.exp > now) return sharedMetaCache;
-  const [announcements, launchRow, rareRow] = await Promise.all([
+  const nowSec = Math.floor(now / 1000);
+  const [announcements, settingsRows, rareRow, vip5Row] = await Promise.all([
     query<{ id: number; title: string; body: string; created_at: number }>(
       "SELECT id, title, body, created_at FROM announcements ORDER BY id DESC LIMIT 15"
     ),
-    queryOne<{ value: string }>("SELECT value FROM app_settings WHERE key = 'launch_date'"),
+    query<{ key: string; value: string }>(
+      "SELECT key, value FROM app_settings WHERE key IN ('launch_date', 'flash_vip5_start')"
+    ),
     queryOne<{ total: number }>("SELECT COUNT(*)::int AS total FROM shop_orders WHERE pack_id = 'o_rare' AND status = 'paid'"),
+    queryOne<{ total: number }>("SELECT COUNT(*)::int AS total FROM shop_orders WHERE pack_id = 'o_vip5' AND status = 'paid'"),
   ]);
+  const launchDate = settingsRows.find((s) => s.key === "launch_date")?.value || "soon";
+  let vip5Start = Number(settingsRows.find((s) => s.key === "flash_vip5_start")?.value || 0);
+  if (!vip5Start) {
+    vip5Start = nowSec;
+    await execute(
+      "INSERT INTO app_settings (key, value) VALUES ('flash_vip5_start', $1) ON CONFLICT (key) DO NOTHING",
+      [String(vip5Start)]
+    );
+    const saved = await queryOne<{ value: string }>("SELECT value FROM app_settings WHERE key = 'flash_vip5_start'");
+    vip5Start = Number(saved?.value || vip5Start);
+  }
   sharedMetaCache = {
     exp: now + SHARED_TTL,
     announcements: announcements.map((a) => ({ ...a, created_at: Number(a.created_at) })),
-    launchDate: launchRow?.value || "soon",
+    launchDate,
     rareSold: rareRow?.total ?? 0,
+    vip5Sold: vip5Row?.total ?? 0,
+    vip5ExpiresAt: vip5Start + VIP5_DURATION_SEC,
   };
   return sharedMetaCache;
 }
@@ -402,7 +424,7 @@ export function createServer() {
       refUsers,
       userTasksRows,
       withdrawRows,
-      doubleRow,
+      paidOfferRows,
       sharedMeta,
       botUsername,
     ] = await Promise.all([
@@ -419,7 +441,10 @@ export function createServer() {
         "SELECT id, amount, status, wallet_address, created_at FROM withdrawals WHERE telegram_id = $1 ORDER BY id DESC LIMIT 20",
         [uid]
       ),
-      queryOne<{ id: number }>("SELECT id FROM shop_orders WHERE telegram_id = $1 AND pack_id = 'o_double' AND status = 'paid' LIMIT 1", [uid]),
+      query<{ pack_id: string }>(
+        "SELECT DISTINCT pack_id FROM shop_orders WHERE telegram_id = $1 AND pack_id IN ('o_double', 'o_vip5') AND status = 'paid'",
+        [uid]
+      ),
       getSharedMeta(),
       getBotUsername(),
     ]);
@@ -442,12 +467,17 @@ export function createServer() {
     const totalWithdrawn = withdrawRows.filter((w) => w.status === "paid").reduce((s, w) => s + Number(w.amount), 0);
     const pendingWithdrawn = withdrawRows.filter((w) => w.status === "pending").reduce((s, w) => s + Number(w.amount), 0);
 
+    const paidOfferSet = new Set(paidOfferRows.map((r) => r.pack_id));
     const rareSold = sharedMeta.rareSold;
+    const vip5Sold = sharedMeta.vip5Sold;
     const offers = OFFER_PACKS.map((o) => ({
       ...o,
-      claimed: o.id === "o_double" ? Boolean(doubleRow) : false,
-      sold: o.id === "o_rare" ? rareSold : undefined,
-      remaining: o.id === "o_rare" ? Math.max(0, RARE_OFFER_LIMIT - rareSold) : undefined,
+      claimed: o.id === "o_double" || o.id === "o_vip5" ? paidOfferSet.has(o.id) : false,
+      sold: o.id === "o_rare" ? rareSold : (o.id === "o_vip5" ? vip5Sold : undefined),
+      remaining: o.id === "o_rare"
+        ? Math.max(0, RARE_OFFER_LIMIT - rareSold)
+        : (o.id === "o_vip5" ? Math.max(0, VIP5_OFFER_LIMIT - vip5Sold) : undefined),
+      expiresAt: o.id === "o_vip5" ? sharedMeta.vip5ExpiresAt : undefined,
     }));
 
     const now = Math.floor(Date.now() / 1000);
@@ -539,6 +569,20 @@ export function createServer() {
         return res.status(400).json({ error: "عذراً، نفدت كمية عرض الندرة (20/20)" });
       }
     }
+    if (shopPack?.id === "o_vip5") {
+      const [used, meta, soldRow] = await Promise.all([
+        queryOne("SELECT id FROM shop_orders WHERE telegram_id = $1 AND pack_id = 'o_vip5' AND status = 'paid' LIMIT 1", [uid]),
+        getSharedMeta(),
+        queryOne<{ total: number }>("SELECT COUNT(*)::int AS total FROM shop_orders WHERE pack_id = 'o_vip5' AND status = 'paid'"),
+      ]);
+      if (used) return res.status(400).json({ error: "لقد استفدت من عرض الـ 24 ساعة مسبقاً" });
+      if (Math.floor(Date.now() / 1000) >= meta.vip5ExpiresAt) {
+        return res.status(400).json({ error: "عذراً، انتهى وقت عرض الـ 24 ساعة" });
+      }
+      if ((soldRow?.total ?? 0) >= VIP5_OFFER_LIMIT) {
+        return res.status(400).json({ error: "عذراً، نفدت المقاعد الـ 5 لهذا العرض (5/5)" });
+      }
+    }
 
     const pack = shopPack || spinPack!;
     const amountVal = shopPack ? shopPack.pyro : spinPack!.tickets;
@@ -566,11 +610,13 @@ export function createServer() {
     );
     if (!order) return res.status(404).json({ error: "Order not found" });
     const isSpinOrder = SPIN_PACKS.some((s) => s.id === order.pack_id);
+    const offerMeta = OFFER_PACKS.find((o) => o.id === order.pack_id);
+    const bonusSpins = Number((offerMeta as any)?.spins || 0);
     if (order.status === "paid") {
       return res.json(
         isSpinOrder
           ? { paid: true, already: true, tickets: Number(order.pyro_amount) }
-          : { paid: true, already: true, pyro: Number(order.pyro_amount) }
+          : { paid: true, already: true, pyro: Number(order.pyro_amount), spins: bonusSpins }
       );
     }
 
@@ -608,8 +654,8 @@ export function createServer() {
               );
             } else {
               const uUpd = await client.query(
-                "UPDATE users SET balance = balance + $1 WHERE telegram_id = $2 RETURNING referrer_id, first_name",
-                [finalAmount, uid]
+                "UPDATE users SET balance = balance + $1, spin_tickets = COALESCE(spin_tickets, 0) + $2 WHERE telegram_id = $3 RETURNING referrer_id, first_name",
+                [finalAmount, bonusSpins, uid]
               );
               const buyer = uUpd.rows[0];
               if (buyer?.referrer_id) {
@@ -627,18 +673,19 @@ export function createServer() {
         } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
 
         if (credited) {
-          if (order.pack_id === "o_rare") sharedMetaCache = null;
+          if (order.pack_id === "o_rare" || order.pack_id === "o_vip5") sharedMetaCache = null;
           const adminId = (process.env.ADMIN_TELEGRAM_ID || "").trim();
           const tonVal = Number(order.ton_amount) / 1e9;
           if (isSpinOrder) {
             if (adminId) sendTgMsg(adminId, `🎡 <b>شراء لفات عجلة الحظ!</b> (${escapeHtml(order.pack_id)})\n👤 ID: <code>${uid}</code>\n💎 دفع: <b>${tonVal} TON</b>\n🎟️ حصل على: <b>${finalAmount} لفة</b>`);
             return res.json({ paid: true, tickets: finalAmount });
           }
-          if (adminId) sendTgMsg(adminId, `🛒 <b>عملية شراء جديدة!</b> (${escapeHtml(order.pack_id)})\n👤 ID: <code>${uid}</code>\n💎 دفع: <b>${tonVal} TON</b>\n🪙 حصل على: <b>${finalAmount.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>`);
+          const spinNote = bonusSpins > 0 ? `\n🎡 لفات إضافية: <b>+${bonusSpins} لفة</b>` : "";
+          if (adminId) sendTgMsg(adminId, `🛒 <b>عملية شراء جديدة!</b> (${escapeHtml(order.pack_id)})\n👤 ID: <code>${uid}</code>\n💎 دفع: <b>${tonVal} TON</b>\n🪙 حصل على: <b>${finalAmount.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>${spinNote}`);
           if (refId && refComm > 0) {
             sendTgMsg(refId, `💸 <b>عمولة شراء صديق!</b>\nقام <b>${escapeHtml(buyerName)}</b> بالشراء من المتجر.\n🎁 حصلت على عمولة 10%: <b>+${refComm.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>!`);
           }
-          return res.json({ paid: true, pyro: finalAmount });
+          return res.json({ paid: true, pyro: finalAmount, spins: bonusSpins });
         }
       }
     }
@@ -1090,4 +1137,4 @@ export function createServer() {
   });
 
   return app;
-   }
+    }
