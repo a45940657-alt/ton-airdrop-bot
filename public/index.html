@@ -232,7 +232,7 @@
   <script>
     const tg=window.Telegram?.WebApp; if(tg){tg.ready();tg.expand();}
     const initData=tg?.initData||"", tgUser=tg?.initDataUnsafe?.user||{}, sl=localStorage.getItem("app_lang");
-    let lang=["ar","en","ru"].includes(sl)?sl:"ar", st={symbol:"PYRO",elapsed:0,cool:86400,refLink:"",contract:"EQC3EbQyeUPx0zpS4W_bGNR333kUpg7Sw8-gwgpzOUMVXXDx",me:null,tasks:[],pendingOrderId:null,buying:false,mining:false,spinning:false,wheelDeg:0}, timer=null, tc=null;
+    let lang=["ar","en","ru"].includes(sl)?sl:"ar", st={symbol:"PYRO",elapsed:0,cool:86400,refLink:"",contract:"EQC3EbQyeUPx0zpS4W_bGNR333kUpg7Sw8-gwgpzOUMVXXDx",me:null,tasks:[],pendingOrderId:null,buying:false,mining:false,spinning:false,claimingAd:false,wheelDeg:0}, timer=null, tc=null;
     const ti=l=>l<=10?"🥉":l<=20?"🥈":l<=30?"🥇":l<=40?"💎":"👑";
     const toUF=a=>{if(!a)return"";try{if(a.includes(":")&&window.TON_CONNECT_UI?.toUserFriendlyAddress)return TON_CONNECT_UI.toUserFriendlyAddress(a)}catch{}return a};
     const shAddr=(a,n=4)=>{const u=toUF(a);return u?`${u.slice(0,n)}...${u.slice(-4)}`:""};
@@ -251,6 +251,18 @@
       document.querySelectorAll(".lang-opt").forEach(o=>{const c=o.dataset.lang===lang;o.classList.toggle("active",c);o.querySelector(".chk").textContent=c?"✓":"";});
       [["nav-mine","m"],["nav-tasks","t"],["nav-airdrop","a"],["nav-ref","r"],["nav-wallet","w"],["ringLbl","rl"],["estPriceLbl","estp"],["estRateLbl","estr"],["shopFabTxt","shpfab"],["offersFabTxt","offfab"],["offersModalTitle","offt"],["offersSub","offs"],["offersChkBtn","shpchk"],["shopModalTitle","shpt"],["shopSub","shps"],["shopChkBtn","shpchk"],["wheelModalTitle","wht"],["wheelChkBtn","shpchk"],["buySpin1Btn","whbuy1"],["buySpin5Btn","whbuy5"],["wheelNote","whnote"],["adTitle","adt"],["tasksSecTitle","tst"],["adLaunchTitle","adlt"],["adNewsTitle","adnt"],["adRoadTitle","adrt"],["refHero","rh"],["refEarnedLbl","rel"],["refLinkTitle","rlt"],["refActLbl","ral"],["refInactLbl","ril"],["msTitle","mst"],["netTitle","nett"],["copyRefBtn","cb"],["shareRefBtn","sb"],["ctTitle","ctt"],["wWithdrawnLbl","wwl"],["wAvailLbl","wal"],["wChainLbl","wcl"],["wdTitle","wdt"],["wdHistTitle","wdht"],["wdDiscBtn","wddisc"],["wdLockBadge","wlocked"],["verTitle","vt"]].forEach(([id,k])=>document.getElementById(id).textContent=tr(k));
       if(st.me)renderMe(st.me);if(st.tasks.length)renderTasks(st.tasks);updMine();
+    }
+    function syncLocalBal(newBal){
+      if(!st.me)return;
+      st.me.user.balance=newBal;
+      const lb=newBal+(st.me.user.walletPyroBalance||0);
+      st.me.user.levelBalance=lb;
+      if(st.me.levels?.length){
+        let idx=0;
+        for(let i=0;i<st.me.levels.length;i++)if(lb>=st.me.levels[i].min)idx=i;
+        const cur=st.me.levels[idx], nxt=st.me.levels[idx+1]||null, base=st.me.baseReward||100;
+        st.me.level={level:cur.level,multiplier:cur.mult,reward:Math.round(base*cur.mult),currentMin:cur.min,nextMin:nxt?nxt.min:null};
+      }
     }
     function openLvlModal(){const list=st.me?.levels||[],curL=st.me?.level?.level||1,base=st.me?.baseReward||100;document.getElementById("lvlModalTitle").textContent=tr("lmt");document.getElementById("lvlModalBody").innerHTML=list.map(x=>`<div class="lvl-item ${x.level===curL?"cur":""}"><div><b>${tr("lrow",x.level)}</b><div style="font-size:11px;color:var(--mut)">${tr("lmr",x.min,st.symbol)}</div></div><div style="text-align:end;color:#fbbf24;font-weight:800">⚡ ${x.mult}x<div style="font-size:11px;color:var(--ok)">+${Math.round(base*x.mult)} ${st.symbol}</div></div></div>`).join("");document.getElementById("lvlModal").classList.add("open")}
     function closeLvlModal(){document.getElementById("lvlModal").classList.remove("open")}
@@ -323,7 +335,7 @@
       sb.disabled=st.spinning||tk<1;
       sb.textContent=tk>=1?tr("whspin"):tr("whno");
       const wab=document.getElementById("wheelAdBtn");
-      wab.disabled=wa>=wlim;
+      wab.disabled=st.claimingAd||wa>=wlim;
       wab.textContent=wa>=wlim?tr("whadfull"):tr("whad",wa,wlim);
       document.getElementById("wheelCheckBar").style.display=st.pendingOrderId?"block":"none";
     }
@@ -342,13 +354,28 @@
         await new Promise(res=>setTimeout(res,4450));
         if(r.prizeType==="free_spin")toast(tr("whfree"));
         else toast(tr("whwin",r.prizeValue,st.symbol));
-        await loadMe();
+        if(st.me){
+          st.me.user.spinTickets=r.spinTickets;
+          if(typeof r.balance==="number")syncLocalBal(r.balance);
+          renderMe(st.me);
+        }
       }catch(e){toast(e.message,"error")}finally{st.spinning=false;renderWheelUI()}
     }
     async function watchWheelAd(){
+      if(st.claimingAd)return;
       const bid=st.me?.adsGramBlockId;
       if(!bid||!window.Adsgram){toast(tr("adsoon"));return}
-      try{await window.Adsgram.init({blockId:bid}).show();await api("/api/wheel/ad-claim",{method:"POST"});toast(tr("whadok"));await loadMe();renderWheelUI()}catch(e){toast(e.message||"Error","error")}
+      st.claimingAd=true;renderWheelUI();
+      try{
+        await window.Adsgram.init({blockId:bid}).show();
+        const r=await api("/api/wheel/ad-claim",{method:"POST"});
+        toast(tr("whadok"));
+        if(st.me){
+          st.me.user.spinTickets=r.spinTickets;
+          st.me.user.wheelAdsToday=r.wheelAdsToday;
+          renderMe(st.me);
+        }
+      }catch(e){toast(e.message||"Error","error")}finally{st.claimingAd=false;renderWheelUI()}
     }
     function toast(msg,type="ok"){const e=document.getElementById("toast");e.textContent=msg;e.className="toast "+type;setTimeout(()=>e.className="toast",3500)}
     async function api(u,o={}){const r=await fetch(u,{...o,headers:{"Content-Type":"application/json","x-telegram-init-data":initData,...(o.headers||{})}});const d=await r.json().catch(()=>({}));if(!r.ok)throw new Error(d.error||"Error");return d}
@@ -406,7 +433,7 @@
       document.querySelectorAll("#adSegs .seg").forEach((s,i)=>s.classList.toggle("on",i<adW));
       const ab=document.getElementById("adBtn");
       if(adW>=adL){ab.disabled=true;ab.textContent=tr("adfull");}
-      else{ab.disabled=false;ab.textContent=d.adsGramBlockId?tr("adb",adR,d.tokenSymbol):tr("adbsoon",adR,d.tokenSymbol);}
+      else{ab.disabled=st.claimingAd;ab.textContent=d.adsGramBlockId?tr("adb",adR,d.tokenSymbol):tr("adbsoon",adR,d.tokenSymbol);}
       renderCheckin(d.checkin,d.tokenSymbol);
       document.getElementById("ringSym").textContent=d.tokenSymbol;
       const w=d.user.tonWallet, minW=d.minWithdraw||3000, wLocked=Boolean(d.user.walletLocked);
@@ -444,9 +471,21 @@
     async function buyPack(packId){if(st.buying)return;if(!tc?.wallet?.account?.address){closeShopModal();closeOffersModal();closeWheelModal();toast(tr("vcw"),"error");switchTab("wallet",document.getElementById("nav-wallet"));return}st.buying=true;try{const d=await api("/api/shop/start",{method:"POST",body:JSON.stringify({packId})});st.pendingOrderId=d.orderId;document.getElementById("shopCheckBar").style.display="block";document.getElementById("offersCheckBar").style.display="block";document.getElementById("wheelCheckBar").style.display="block";await tc.sendTransaction({validUntil:Math.floor(Date.now()/1000)+300,messages:[{address:d.receiver,amount:d.amount,payload:d.payload}]});toast(tr("shpwait"));for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,4500));if(await checkShopOrder(false))return}toast(tr("shpno"),"error")}catch(e){toast(e.message,"error")}finally{st.buying=false}}
     async function doCheckin(){try{const r=await api("/api/checkin",{method:"POST"});toast(tr("ckok",r.day,r.reward,st.symbol));await loadMe()}catch(e){toast(e.message,"error")}}
     async function watchAd(){
+      if(st.claimingAd)return;
       const bid=st.me?.adsGramBlockId;
       if(!bid||!window.Adsgram){toast(tr("adsoon"));return}
-      try{await window.Adsgram.init({blockId:bid}).show();const r=await api("/api/ads/claim",{method:"POST"});toast(tr("adok",r.reward,st.symbol));await loadMe()}catch(e){toast(e.message||"Error","error")}
+      const ab=document.getElementById("adBtn");
+      st.claimingAd=true;if(ab)ab.disabled=true;
+      try{
+        await window.Adsgram.init({blockId:bid}).show();
+        const r=await api("/api/ads/claim",{method:"POST"});
+        toast(tr("adok",r.reward,st.symbol));
+        if(st.me){
+          if(typeof r.balance==="number")syncLocalBal(r.balance);
+          st.me.user.adsWatchedToday=r.adsWatchedToday;
+          renderMe(st.me);
+        }
+      }catch(e){toast(e.message||"Error","error")}finally{st.claimingAd=false;if(st.me)renderMe(st.me)}
     }
     function setMaxWd(){if(st.me)document.getElementById("wdAmount").value=Math.floor(st.me.user.balance)}
     async function copyMyId(){const id=st.me?.user?.id||tgUser?.id;if(!id)return;try{await navigator.clipboard.writeText(String(id));toast(tr("cp"))}catch{toast(tr("cm"),"error")}}
@@ -476,4 +515,4 @@
     async function payVerify(){if(!tc?.wallet?.account?.address){toast(tr("vcw"),"error");return}try{const d=await api("/api/verify/start",{method:"POST"});await tc.sendTransaction({validUntil:Math.floor(Date.now()/1000)+300,messages:[{address:d.receiver,amount:d.amount,payload:d.payload}]});toast(tr("vwait"));for(let i=0;i<8;i++){await new Promise(r=>setTimeout(r,4500));if(await checkVerify(false))return}toast(tr("vno"),"error")}catch(e){toast(e.message,"error")}}
   </script>
 </body>
-  </html>
+      </html>
