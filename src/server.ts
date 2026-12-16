@@ -205,6 +205,11 @@ async function ensureExtraSchema() {
     label TEXT NOT NULL,
     created_at BIGINT NOT NULL
   )`);
+  await execute("CREATE INDEX IF NOT EXISTS idx_users_referrer_id ON users(referrer_id)");
+  await execute("CREATE INDEX IF NOT EXISTS idx_user_tasks_uid_day ON user_tasks(telegram_id, day_key)");
+  await execute("CREATE INDEX IF NOT EXISTS idx_withdrawals_uid ON withdrawals(telegram_id)");
+  await execute("CREATE INDEX IF NOT EXISTS idx_shop_orders_uid_pack ON shop_orders(telegram_id, pack_id, status)");
+  await execute("CREATE INDEX IF NOT EXISTS idx_spin_history_uid ON spin_history(telegram_id)");
   schemaReady = true;
 }
 
@@ -274,7 +279,7 @@ async function getWalletPyroBalance(wallet?: string | null): Promise<number> {
   if (cached && cached.exp > now) return cached.val;
   try {
     const url = `https://tonapi.io/v2/accounts/${encodeURIComponent(w)}/jettons/${encodeURIComponent(TOKEN_CONTRACT)}`;
-    const r = await fetch(url, { signal: AbortSignal.timeout(4000) });
+    const r = await fetch(url, { signal: AbortSignal.timeout(2500) });
     if (!r.ok) {
       jettonCache.set(w, { val: cached?.val || 0, exp: now + 30000 });
       return cached?.val || 0;
@@ -714,75 +719,79 @@ export function createServer() {
   app.post("/api/wheel/ad-claim", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
     const today = new Date().toISOString().slice(0, 10);
-    const adRow = await queryOne<{ total: number }>(
-      "SELECT COUNT(*)::int AS total FROM user_tasks WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'wad_%'",
-      [uid, today]
+    const nowSec = Math.floor(Date.now() / 1000);
+    const row = await queryOne<{ prev_total: number; inserted_id: string | null; spin_tickets: number | null }>(
+      `WITH cnt AS (
+         SELECT COUNT(*)::int AS total
+         FROM user_tasks
+         WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'wad_%'
+       ),
+       ins AS (
+         INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key)
+         SELECT $1, 'wad_' || (cnt.total + 1), $3, $2
+         FROM cnt
+         WHERE cnt.total < $4
+         ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING
+         RETURNING task_id
+       ),
+       upd AS (
+         UPDATE users
+         SET spin_tickets = COALESCE(spin_tickets, 0) + 1
+         WHERE telegram_id = $1 AND EXISTS (SELECT 1 FROM ins)
+         RETURNING spin_tickets
+       )
+       SELECT
+         (SELECT total FROM cnt) AS prev_total,
+         (SELECT task_id FROM ins) AS inserted_id,
+         (SELECT spin_tickets FROM upd) AS spin_tickets`,
+      [uid, today, nowSec, WHEEL_AD_DAILY_LIMIT]
     );
-    const watched = adRow?.total ?? 0;
-    if (watched >= WHEEL_AD_DAILY_LIMIT) return res.status(400).json({ error: "اكتمل الحد اليومي للفات الإعلانات (3/3)" });
-
-    const taskId = `wad_${watched + 1}`;
-    await dbReady;
-    const client = await pool.connect();
-    let tickets = 0;
-    try {
-      await client.query("BEGIN");
-      const ins = await client.query(
-        "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, $4) ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
-        [uid, taskId, Math.floor(Date.now() / 1000), today]
-      );
-      if (ins.rowCount === 0) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Already claimed" }); }
-      const u = await client.query(
-        "UPDATE users SET spin_tickets = COALESCE(spin_tickets, 0) + 1 WHERE telegram_id = $1 RETURNING spin_tickets",
-        [uid]
-      );
-      tickets = Number(u.rows[0]?.spin_tickets || 0);
-      await client.query("COMMIT");
-    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
-    res.json({ claimed: true, spinTickets: tickets, wheelAdsToday: watched + 1 });
+    if (!row || row.prev_total >= WHEEL_AD_DAILY_LIMIT) {
+      return res.status(400).json({ error: "اكتمل الحد اليومي للفات الإعلانات (3/3)" });
+    }
+    if (!row.inserted_id) {
+      return res.status(400).json({ error: "Already claimed" });
+    }
+    res.json({
+      claimed: true,
+      spinTickets: Number(row.spin_tickets || 0),
+      wheelAdsToday: row.prev_total + 1,
+    });
   }));
 
   app.post("/api/wheel/spin", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
-    await dbReady;
-    const client = await pool.connect();
     const sectorIndex = pickWheelIndex();
     const sector = WHEEL_SECTORS[sectorIndex];
-    let spinTickets = 0;
-    let balance = 0;
-    try {
-      await client.query("BEGIN");
-      const uRes = await client.query("SELECT spin_tickets, balance FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
-      const u = uRes.rows[0];
-      if (!u || Number(u.spin_tickets || 0) < 1) {
-        await client.query("ROLLBACK");
-        return res.status(400).json({ error: "لا توجد لديك لفات متاحة حالياً" });
-      }
-      if (sector.type === "free_spin") {
-        spinTickets = Number(u.spin_tickets || 0);
-        balance = Number(u.balance || 0);
-      } else {
-        const upd = await client.query(
-          "UPDATE users SET spin_tickets = spin_tickets - 1, balance = balance + $1 WHERE telegram_id = $2 RETURNING spin_tickets, balance",
-          [sector.value, uid]
-        );
-        spinTickets = Number(upd.rows[0].spin_tickets);
-        balance = Number(upd.rows[0].balance);
-      }
-      await client.query(
-        "INSERT INTO spin_history (telegram_id, prize_type, prize_value, label, created_at) VALUES ($1, $2, $3, $4, $5)",
-        [uid, sector.type, sector.value, sector.label, Math.floor(Date.now() / 1000)]
-      );
-      await client.query("COMMIT");
-    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+    const nowSec = Math.floor(Date.now() / 1000);
+    const row = await queryOne<{ spin_tickets: number; balance: number }>(
+      `WITH upd AS (
+         UPDATE users
+         SET
+           spin_tickets = CASE WHEN $3 = 'free_spin' THEN spin_tickets ELSE spin_tickets - 1 END,
+           balance = CASE WHEN $3 = 'free_spin' THEN balance ELSE balance + $2 END
+         WHERE telegram_id = $1 AND COALESCE(spin_tickets, 0) >= 1
+         RETURNING spin_tickets, balance
+       ),
+       hist AS (
+         INSERT INTO spin_history (telegram_id, prize_type, prize_value, label, created_at)
+         SELECT $1, $3, $2, $4, $5
+         FROM upd
+       )
+       SELECT spin_tickets, balance FROM upd`,
+      [uid, sector.value, sector.type, sector.label, nowSec]
+    );
+    if (!row) {
+      return res.status(400).json({ error: "لا توجد لديك لفات متاحة حالياً" });
+    }
 
     res.json({
       sectorIndex,
       prizeType: sector.type,
       prizeValue: sector.value,
       label: sector.label,
-      spinTickets,
-      balance,
+      spinTickets: Number(row.spin_tickets),
+      balance: Number(row.balance),
     });
   }));
 
@@ -874,27 +883,45 @@ export function createServer() {
   app.post("/api/ads/claim", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
     const today = new Date().toISOString().slice(0, 10);
-    const adRow = await queryOne<{ total: number }>(
-      "SELECT COUNT(*)::int AS total FROM user_tasks WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'ad_%'",
-      [uid, today]
+    const nowSec = Math.floor(Date.now() / 1000);
+    const row = await queryOne<{ prev_total: number; inserted_id: string | null; balance: number | null }>(
+      `WITH cnt AS (
+         SELECT COUNT(*)::int AS total
+         FROM user_tasks
+         WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'ad_%'
+       ),
+       ins AS (
+         INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key)
+         SELECT $1, 'ad_' || (cnt.total + 1), $3, $2
+         FROM cnt
+         WHERE cnt.total < $4
+         ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING
+         RETURNING task_id
+       ),
+       upd AS (
+         UPDATE users
+         SET balance = balance + $5
+         WHERE telegram_id = $1 AND EXISTS (SELECT 1 FROM ins)
+         RETURNING balance
+       )
+       SELECT
+         (SELECT total FROM cnt) AS prev_total,
+         (SELECT task_id FROM ins) AS inserted_id,
+         (SELECT balance FROM upd) AS balance`,
+      [uid, today, nowSec, AD_DAILY_LIMIT, AD_REWARD]
     );
-    const watched = adRow?.total ?? 0;
-    if (watched >= AD_DAILY_LIMIT) return res.status(400).json({ error: "Daily ad limit reached" });
-
-    const taskId = `ad_${watched + 1}`;
-    await dbReady;
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      const ins = await client.query(
-        "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, $4) ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
-        [uid, taskId, Math.floor(Date.now() / 1000), today]
-      );
-      if (ins.rowCount === 0) { await client.query("ROLLBACK"); return res.status(400).json({ error: "Already claimed" }); }
-      await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [AD_REWARD, uid]);
-      await client.query("COMMIT");
-    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
-    res.json({ claimed: true, reward: AD_REWARD, adsWatchedToday: watched + 1 });
+    if (!row || row.prev_total >= AD_DAILY_LIMIT) {
+      return res.status(400).json({ error: "Daily ad limit reached" });
+    }
+    if (!row.inserted_id) {
+      return res.status(400).json({ error: "Already claimed" });
+    }
+    res.json({
+      claimed: true,
+      reward: AD_REWARD,
+      adsWatchedToday: row.prev_total + 1,
+      balance: Number(row.balance || 0),
+    });
   }));
 
   app.post("/api/referrals/milestone/:target", wrap(async (req, res) => {
@@ -1169,4 +1196,4 @@ export function createServer() {
   });
 
   return app;
-    }
+}
