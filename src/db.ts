@@ -1,9 +1,16 @@
 import { Pool } from "pg";
 
-const connectionString = process.env.DATABASE_URL;
-if (!connectionString) {
+const rawConnectionString = process.env.DATABASE_URL;
+if (!rawConnectionString) {
   throw new Error("DATABASE_URL is missing in environment variables");
 }
+
+let connectionString = rawConnectionString;
+try {
+  const parsed = new URL(rawConnectionString);
+  parsed.searchParams.delete("sslmode");
+  connectionString = parsed.toString();
+} catch {}
 
 export const pool = new Pool({
   connectionString,
@@ -95,4 +102,4 @@ export async function execute(text: string, params: any[] = []): Promise<number>
   await dbReady;
   const res = await pool.query(text, params);
   return res.rowCount ?? 0;
-      }
+}
