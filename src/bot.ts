@@ -15,8 +15,37 @@ function isAdmin(userId?: number) {
   return Boolean(adminId && userId === adminId);
 }
 
+async function batchInsert(
+  client: any,
+  table: string,
+  cols: string[],
+  rows: any[][],
+  conflictClause: string,
+  chunkSize = 200
+): Promise<number> {
+  if (!rows.length) return 0;
+  let total = 0;
+  for (let i = 0; i < rows.length; i += chunkSize) {
+    const chunk = rows.slice(i, i + chunkSize);
+    const params: any[] = [];
+    const valuesSql = chunk.map((row) => {
+      const placeholders = row.map((val) => {
+        params.push(val);
+        return `$${params.length}`;
+      });
+      return `(${placeholders.join(",")})`;
+    });
+    const res = await client.query(
+      `INSERT INTO ${table} (${cols.join(",")}) VALUES ${valuesSql.join(",")} ${conflictClause}`,
+      params
+    );
+    total += res.rowCount ?? 0;
+  }
+  return total;
+}
+
 async function runRestoreFromFile(ctx: any, fileId: string) {
-  await ctx.reply("⏳ جاري تحميل ملف النسخة الاحتياطية واستعادة البيانات...");
+  await ctx.reply("⏳ جاري تحميل الملف واستعادة البيانات بالدفعات السريعة...");
   const fileInfo = await ctx.api.getFile(fileId);
   if (!fileInfo.file_path) throw new Error("تعذّر الحصول على مسار الملف من تيليجرام");
   const resp = await fetch(`https://api.telegram.org/file/bot${config.botToken}/${fileInfo.file_path}`);
@@ -26,6 +55,41 @@ async function runRestoreFromFile(ctx: any, fileId: string) {
   if (!d || typeof d !== "object") throw new Error("صيغة ملف النسخة الاحتياطية غير صالحة");
 
   await dbReady;
+  await pool.query(`
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_streak INTEGER DEFAULT 0;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS last_checkin_day TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS spin_tickets INTEGER DEFAULT 0;
+    CREATE TABLE IF NOT EXISTS withdrawals (
+      id SERIAL PRIMARY KEY,
+      telegram_id BIGINT NOT NULL,
+      wallet_address TEXT NOT NULL,
+      amount INTEGER NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at BIGINT NOT NULL,
+      processed_at BIGINT
+    );
+    CREATE TABLE IF NOT EXISTS shop_orders (
+      id SERIAL PRIMARY KEY,
+      telegram_id BIGINT NOT NULL,
+      pack_id TEXT NOT NULL,
+      ton_amount TEXT NOT NULL,
+      pyro_amount INTEGER NOT NULL,
+      memo TEXT NOT NULL UNIQUE,
+      tx_hash TEXT UNIQUE,
+      status TEXT NOT NULL DEFAULT 'pending',
+      created_at BIGINT NOT NULL,
+      paid_at BIGINT
+    );
+    CREATE TABLE IF NOT EXISTS spin_history (
+      id SERIAL PRIMARY KEY,
+      telegram_id BIGINT NOT NULL,
+      prize_type TEXT NOT NULL,
+      prize_value INTEGER NOT NULL,
+      label TEXT NOT NULL,
+      created_at BIGINT NOT NULL
+    );
+  `);
+
   const client = await pool.connect();
   const counts = {
     users: 0,
@@ -41,168 +105,131 @@ async function runRestoreFromFile(ctx: any, fileId: string) {
 
   try {
     await client.query("BEGIN");
-    await client.query(`
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_streak INTEGER DEFAULT 0;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS last_checkin_day TEXT;
-      ALTER TABLE users ADD COLUMN IF NOT EXISTS spin_tickets INTEGER DEFAULT 0;
-      CREATE TABLE IF NOT EXISTS withdrawals (
-        id SERIAL PRIMARY KEY,
-        telegram_id BIGINT NOT NULL,
-        wallet_address TEXT NOT NULL,
-        amount INTEGER NOT NULL,
-        status TEXT NOT NULL DEFAULT 'pending',
-        created_at BIGINT NOT NULL,
-        processed_at BIGINT
-      );
-      CREATE TABLE IF NOT EXISTS shop_orders (
-        id SERIAL PRIMARY KEY,
-        telegram_id BIGINT NOT NULL,
-        pack_id TEXT NOT NULL,
-        ton_amount TEXT NOT NULL,
-        pyro_amount INTEGER NOT NULL,
-        memo TEXT NOT NULL UNIQUE,
-        tx_hash TEXT UNIQUE,
-        status TEXT NOT NULL DEFAULT 'pending',
-        created_at BIGINT NOT NULL,
-        paid_at BIGINT
-      );
-      CREATE TABLE IF NOT EXISTS spin_history (
-        id SERIAL PRIMARY KEY,
-        telegram_id BIGINT NOT NULL,
-        prize_type TEXT NOT NULL,
-        prize_value INTEGER NOT NULL,
-        label TEXT NOT NULL,
-        created_at BIGINT NOT NULL
-      );
-    `);
 
-    for (const u of d.users || []) {
-      const r = await client.query(
-        `INSERT INTO users (
-          telegram_id, username, first_name, balance, last_mine_at, referrer_id,
-          ton_wallet, is_verified, verify_code, verify_tx_hash, created_at,
-          checkin_streak, last_checkin_day, spin_tickets
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
-        ON CONFLICT (telegram_id) DO NOTHING`,
-        [
-          u.telegram_id,
-          u.username ?? null,
-          u.first_name ?? "مستخدم",
-          Number(u.balance ?? 0),
-          Number(u.last_mine_at ?? 0),
-          u.referrer_id ?? null,
-          u.ton_wallet ?? null,
-          Number(u.is_verified ?? 0),
-          u.verify_code ?? null,
-          u.verify_tx_hash ?? null,
-          Number(u.created_at ?? nowSec),
-          Number(u.checkin_streak ?? 0),
-          u.last_checkin_day ?? null,
-          Number(u.spin_tickets ?? 0),
-        ]
-      );
-      counts.users += r.rowCount ?? 0;
-    }
+    counts.users = await batchInsert(
+      client,
+      "users",
+      [
+        "telegram_id", "username", "first_name", "balance", "last_mine_at", "referrer_id",
+        "ton_wallet", "is_verified", "verify_code", "verify_tx_hash", "created_at",
+        "checkin_streak", "last_checkin_day", "spin_tickets",
+      ],
+      (d.users || []).map((u) => [
+        u.telegram_id,
+        u.username ?? null,
+        u.first_name ?? "مستخدم",
+        Number(u.balance ?? 0),
+        Number(u.last_mine_at ?? 0),
+        u.referrer_id ?? null,
+        u.ton_wallet ?? null,
+        Number(u.is_verified ?? 0),
+        u.verify_code ?? null,
+        u.verify_tx_hash ?? null,
+        Number(u.created_at ?? nowSec),
+        Number(u.checkin_streak ?? 0),
+        u.last_checkin_day ?? null,
+        Number(u.spin_tickets ?? 0),
+      ]),
+      "ON CONFLICT (telegram_id) DO NOTHING"
+    );
 
-    for (const t of d.tasks || []) {
-      const r = await client.query(
-        `INSERT INTO tasks (id, title, description, reward, type, url, verify_telegram)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)
-         ON CONFLICT (id) DO NOTHING`,
-        [
-          t.id,
-          t.title,
-          t.description ?? "",
-          Number(t.reward ?? 0),
-          t.type ?? "once",
-          t.url ?? "",
-          Number(t.verify_telegram ?? 0),
-        ]
-      );
-      counts.tasks += r.rowCount ?? 0;
-    }
+    counts.tasks = await batchInsert(
+      client,
+      "tasks",
+      ["id", "title", "description", "reward", "type", "url", "verify_telegram"],
+      (d.tasks || []).map((t) => [
+        t.id,
+        t.title,
+        t.description ?? "",
+        Number(t.reward ?? 0),
+        t.type ?? "once",
+        t.url ?? "",
+        Number(t.verify_telegram ?? 0),
+      ]),
+      "ON CONFLICT (id) DO NOTHING"
+    );
 
-    for (const ut of d.user_tasks || []) {
-      const r = await client.query(
-        `INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key)
-         VALUES ($1,$2,$3,$4)
-         ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING`,
-        [ut.telegram_id, ut.task_id, Number(ut.completed_at ?? nowSec), ut.day_key ?? "once"]
-      );
-      counts.user_tasks += r.rowCount ?? 0;
-    }
+    counts.user_tasks = await batchInsert(
+      client,
+      "user_tasks",
+      ["telegram_id", "task_id", "completed_at", "day_key"],
+      (d.user_tasks || []).map((ut) => [
+        ut.telegram_id,
+        ut.task_id,
+        Number(ut.completed_at ?? nowSec),
+        ut.day_key ?? "once",
+      ]),
+      "ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING"
+    );
 
-    for (const w of d.withdrawals || []) {
-      const r = await client.query(
-        `INSERT INTO withdrawals (id, telegram_id, wallet_address, amount, status, created_at, processed_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7)
-         ON CONFLICT (id) DO NOTHING`,
-        [
-          Number(w.id),
-          w.telegram_id,
-          w.wallet_address,
-          Number(w.amount ?? 0),
-          w.status ?? "pending",
-          Number(w.created_at ?? nowSec),
-          w.processed_at ?? null,
-        ]
-      );
-      counts.withdrawals += r.rowCount ?? 0;
-    }
+    counts.withdrawals = await batchInsert(
+      client,
+      "withdrawals",
+      ["id", "telegram_id", "wallet_address", "amount", "status", "created_at", "processed_at"],
+      (d.withdrawals || []).map((w) => [
+        Number(w.id),
+        w.telegram_id,
+        w.wallet_address,
+        Number(w.amount ?? 0),
+        w.status ?? "pending",
+        Number(w.created_at ?? nowSec),
+        w.processed_at ?? null,
+      ]),
+      "ON CONFLICT (id) DO NOTHING"
+    );
 
-    for (const o of d.shop_orders || []) {
-      const r = await client.query(
-        `INSERT INTO shop_orders (id, telegram_id, pack_id, ton_amount, pyro_amount, memo, tx_hash, status, created_at, paid_at)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
-         ON CONFLICT (id) DO NOTHING`,
-        [
-          Number(o.id),
-          o.telegram_id,
-          o.pack_id,
-          String(o.ton_amount),
-          Number(o.pyro_amount ?? 0),
-          o.memo,
-          o.tx_hash ?? null,
-          o.status ?? "pending",
-          Number(o.created_at ?? nowSec),
-          o.paid_at ?? null,
-        ]
-      );
-      counts.shop_orders += r.rowCount ?? 0;
-    }
+    counts.shop_orders = await batchInsert(
+      client,
+      "shop_orders",
+      ["id", "telegram_id", "pack_id", "ton_amount", "pyro_amount", "memo", "tx_hash", "status", "created_at", "paid_at"],
+      (d.shop_orders || []).map((o) => [
+        Number(o.id),
+        o.telegram_id,
+        o.pack_id,
+        String(o.ton_amount),
+        Number(o.pyro_amount ?? 0),
+        o.memo,
+        o.tx_hash ?? null,
+        o.status ?? "pending",
+        Number(o.created_at ?? nowSec),
+        o.paid_at ?? null,
+      ]),
+      "ON CONFLICT (id) DO NOTHING"
+    );
 
     if (Array.isArray(d.announcements) && d.announcements.length > 0) {
       await client.query("DELETE FROM announcements");
-      for (const a of d.announcements) {
-        const r = await client.query(
-          `INSERT INTO announcements (id, title, body, created_at)
-           VALUES ($1,$2,$3,$4)
-           ON CONFLICT (id) DO NOTHING`,
-          [Number(a.id), a.title, a.body ?? "", Number(a.created_at ?? nowSec)]
-        );
-        counts.announcements += r.rowCount ?? 0;
-      }
+      counts.announcements = await batchInsert(
+        client,
+        "announcements",
+        ["id", "title", "body", "created_at"],
+        d.announcements.map((a) => [Number(a.id), a.title, a.body ?? "", Number(a.created_at ?? nowSec)]),
+        "ON CONFLICT (id) DO NOTHING"
+      );
     }
 
-    for (const s of d.app_settings || []) {
-      const r = await client.query(
-        `INSERT INTO app_settings (key, value)
-         VALUES ($1,$2)
-         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
-        [s.key, String(s.value)]
-      );
-      counts.app_settings += r.rowCount ?? 0;
-    }
+    counts.app_settings = await batchInsert(
+      client,
+      "app_settings",
+      ["key", "value"],
+      (d.app_settings || []).map((s) => [s.key, String(s.value)]),
+      "ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value"
+    );
 
-    for (const sh of d.spin_history || []) {
-      const r = await client.query(
-        `INSERT INTO spin_history (id, telegram_id, prize_type, prize_value, label, created_at)
-         VALUES ($1,$2,$3,$4,$5,$6)
-         ON CONFLICT (id) DO NOTHING`,
-        [Number(sh.id), sh.telegram_id, sh.prize_type, Number(sh.prize_value ?? 0), sh.label, Number(sh.created_at ?? nowSec)]
-      );
-      counts.spin_history += r.rowCount ?? 0;
-    }
+    counts.spin_history = await batchInsert(
+      client,
+      "spin_history",
+      ["id", "telegram_id", "prize_type", "prize_value", "label", "created_at"],
+      (d.spin_history || []).map((sh) => [
+        Number(sh.id),
+        sh.telegram_id,
+        sh.prize_type,
+        Number(sh.prize_value ?? 0),
+        sh.label,
+        Number(sh.created_at ?? nowSec),
+      ]),
+      "ON CONFLICT (id) DO NOTHING"
+    );
 
     for (const tbl of ["withdrawals", "shop_orders", "announcements", "spin_history"]) {
       await client.query(
@@ -659,4 +686,4 @@ export function createBot() {
   });
 
   return bot;
-  }
+      }
