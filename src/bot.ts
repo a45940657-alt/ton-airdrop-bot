@@ -1,6 +1,6 @@
 import { Bot, InlineKeyboard, InputFile } from "grammy";
 import { config } from "./config";
-import { execute, pool, query, queryOne } from "./db";
+import { dbReady, execute, pool, query, queryOne } from "./db";
 import { hasAutoPayout, sendPyroJetton } from "./tonPayout";
 
 const REF_WALLET_BONUS = 150;
@@ -13,6 +13,224 @@ function escapeHtml(text: string) {
 function isAdmin(userId?: number) {
   const adminId = Number(process.env.ADMIN_TELEGRAM_ID || 0);
   return Boolean(adminId && userId === adminId);
+}
+
+async function runRestoreFromFile(ctx: any, fileId: string) {
+  await ctx.reply("⏳ جاري تحميل ملف النسخة الاحتياطية واستعادة البيانات...");
+  const fileInfo = await ctx.api.getFile(fileId);
+  if (!fileInfo.file_path) throw new Error("تعذّر الحصول على مسار الملف من تيليجرام");
+  const resp = await fetch(`https://api.telegram.org/file/bot${config.botToken}/${fileInfo.file_path}`);
+  if (!resp.ok) throw new Error("فشل تحميل ملف النسخة الاحتياطية");
+  const parsed = (await resp.json()) as { data?: Record<string, any[]> };
+  const d = parsed?.data;
+  if (!d || typeof d !== "object") throw new Error("صيغة ملف النسخة الاحتياطية غير صالحة");
+
+  await dbReady;
+  const client = await pool.connect();
+  const counts = {
+    users: 0,
+    tasks: 0,
+    user_tasks: 0,
+    withdrawals: 0,
+    shop_orders: 0,
+    announcements: 0,
+    app_settings: 0,
+    spin_history: 0,
+  };
+  const nowSec = Math.floor(Date.now() / 1000);
+
+  try {
+    await client.query("BEGIN");
+    await client.query(`
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_streak INTEGER DEFAULT 0;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS last_checkin_day TEXT;
+      ALTER TABLE users ADD COLUMN IF NOT EXISTS spin_tickets INTEGER DEFAULT 0;
+      CREATE TABLE IF NOT EXISTS withdrawals (
+        id SERIAL PRIMARY KEY,
+        telegram_id BIGINT NOT NULL,
+        wallet_address TEXT NOT NULL,
+        amount INTEGER NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at BIGINT NOT NULL,
+        processed_at BIGINT
+      );
+      CREATE TABLE IF NOT EXISTS shop_orders (
+        id SERIAL PRIMARY KEY,
+        telegram_id BIGINT NOT NULL,
+        pack_id TEXT NOT NULL,
+        ton_amount TEXT NOT NULL,
+        pyro_amount INTEGER NOT NULL,
+        memo TEXT NOT NULL UNIQUE,
+        tx_hash TEXT UNIQUE,
+        status TEXT NOT NULL DEFAULT 'pending',
+        created_at BIGINT NOT NULL,
+        paid_at BIGINT
+      );
+      CREATE TABLE IF NOT EXISTS spin_history (
+        id SERIAL PRIMARY KEY,
+        telegram_id BIGINT NOT NULL,
+        prize_type TEXT NOT NULL,
+        prize_value INTEGER NOT NULL,
+        label TEXT NOT NULL,
+        created_at BIGINT NOT NULL
+      );
+    `);
+
+    for (const u of d.users || []) {
+      const r = await client.query(
+        `INSERT INTO users (
+          telegram_id, username, first_name, balance, last_mine_at, referrer_id,
+          ton_wallet, is_verified, verify_code, verify_tx_hash, created_at,
+          checkin_streak, last_checkin_day, spin_tickets
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)
+        ON CONFLICT (telegram_id) DO NOTHING`,
+        [
+          u.telegram_id,
+          u.username ?? null,
+          u.first_name ?? "مستخدم",
+          Number(u.balance ?? 0),
+          Number(u.last_mine_at ?? 0),
+          u.referrer_id ?? null,
+          u.ton_wallet ?? null,
+          Number(u.is_verified ?? 0),
+          u.verify_code ?? null,
+          u.verify_tx_hash ?? null,
+          Number(u.created_at ?? nowSec),
+          Number(u.checkin_streak ?? 0),
+          u.last_checkin_day ?? null,
+          Number(u.spin_tickets ?? 0),
+        ]
+      );
+      counts.users += r.rowCount ?? 0;
+    }
+
+    for (const t of d.tasks || []) {
+      const r = await client.query(
+        `INSERT INTO tasks (id, title, description, reward, type, url, verify_telegram)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          t.id,
+          t.title,
+          t.description ?? "",
+          Number(t.reward ?? 0),
+          t.type ?? "once",
+          t.url ?? "",
+          Number(t.verify_telegram ?? 0),
+        ]
+      );
+      counts.tasks += r.rowCount ?? 0;
+    }
+
+    for (const ut of d.user_tasks || []) {
+      const r = await client.query(
+        `INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key)
+         VALUES ($1,$2,$3,$4)
+         ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING`,
+        [ut.telegram_id, ut.task_id, Number(ut.completed_at ?? nowSec), ut.day_key ?? "once"]
+      );
+      counts.user_tasks += r.rowCount ?? 0;
+    }
+
+    for (const w of d.withdrawals || []) {
+      const r = await client.query(
+        `INSERT INTO withdrawals (id, telegram_id, wallet_address, amount, status, created_at, processed_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          Number(w.id),
+          w.telegram_id,
+          w.wallet_address,
+          Number(w.amount ?? 0),
+          w.status ?? "pending",
+          Number(w.created_at ?? nowSec),
+          w.processed_at ?? null,
+        ]
+      );
+      counts.withdrawals += r.rowCount ?? 0;
+    }
+
+    for (const o of d.shop_orders || []) {
+      const r = await client.query(
+        `INSERT INTO shop_orders (id, telegram_id, pack_id, ton_amount, pyro_amount, memo, tx_hash, status, created_at, paid_at)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+         ON CONFLICT (id) DO NOTHING`,
+        [
+          Number(o.id),
+          o.telegram_id,
+          o.pack_id,
+          String(o.ton_amount),
+          Number(o.pyro_amount ?? 0),
+          o.memo,
+          o.tx_hash ?? null,
+          o.status ?? "pending",
+          Number(o.created_at ?? nowSec),
+          o.paid_at ?? null,
+        ]
+      );
+      counts.shop_orders += r.rowCount ?? 0;
+    }
+
+    if (Array.isArray(d.announcements) && d.announcements.length > 0) {
+      await client.query("DELETE FROM announcements");
+      for (const a of d.announcements) {
+        const r = await client.query(
+          `INSERT INTO announcements (id, title, body, created_at)
+           VALUES ($1,$2,$3,$4)
+           ON CONFLICT (id) DO NOTHING`,
+          [Number(a.id), a.title, a.body ?? "", Number(a.created_at ?? nowSec)]
+        );
+        counts.announcements += r.rowCount ?? 0;
+      }
+    }
+
+    for (const s of d.app_settings || []) {
+      const r = await client.query(
+        `INSERT INTO app_settings (key, value)
+         VALUES ($1,$2)
+         ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value`,
+        [s.key, String(s.value)]
+      );
+      counts.app_settings += r.rowCount ?? 0;
+    }
+
+    for (const sh of d.spin_history || []) {
+      const r = await client.query(
+        `INSERT INTO spin_history (id, telegram_id, prize_type, prize_value, label, created_at)
+         VALUES ($1,$2,$3,$4,$5,$6)
+         ON CONFLICT (id) DO NOTHING`,
+        [Number(sh.id), sh.telegram_id, sh.prize_type, Number(sh.prize_value ?? 0), sh.label, Number(sh.created_at ?? nowSec)]
+      );
+      counts.spin_history += r.rowCount ?? 0;
+    }
+
+    for (const tbl of ["withdrawals", "shop_orders", "announcements", "spin_history"]) {
+      await client.query(
+        `SELECT setval(pg_get_serial_sequence('${tbl}', 'id'), COALESCE((SELECT MAX(id) FROM ${tbl}), 1), (SELECT COUNT(*) > 0 FROM ${tbl}))`
+      );
+    }
+
+    await client.query("COMMIT");
+  } catch (e) {
+    await client.query("ROLLBACK");
+    throw e;
+  } finally {
+    client.release();
+  }
+
+  await ctx.reply(
+    `✅ <b>تمت استعادة النسخة الاحتياطية بنجاح!</b>\n\n` +
+      `👥 المستخدمون الجدد المضافون: <b>${counts.users}</b>\n` +
+      `📋 المهام: <b>${counts.tasks}</b>\n` +
+      `☑️ سجلات المهام: <b>${counts.user_tasks}</b>\n` +
+      `💸 السحوبات: <b>${counts.withdrawals}</b>\n` +
+      `🛒 المشتريات: <b>${counts.shop_orders}</b>\n` +
+      `📰 الإعلانات: <b>${counts.announcements}</b>\n` +
+      `⚙️ الإعدادات: <b>${counts.app_settings}</b>\n` +
+      `🎡 سجل العجلة: <b>${counts.spin_history}</b>\n\n` +
+      `تحقق الآن عبر أمر /stats`,
+    { parse_mode: "HTML" }
+  );
 }
 
 export function createBot() {
@@ -282,6 +500,30 @@ export function createBot() {
     });
   });
 
+  bot.command("restore", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
+    const doc = ctx.message?.reply_to_message?.document || ctx.message?.document;
+    if (!doc?.file_id) {
+      return ctx.reply("⚠️ أرسل ملف النسخة الاحتياطية <code>.json</code> واكتب <code>/restore</code> في الوصف، أو اعمل <b>رد (Reply)</b> على رسالة الملف بـ <code>/restore</code>.", { parse_mode: "HTML" });
+    }
+    try {
+      await runRestoreFromFile(ctx, doc.file_id);
+    } catch (e: any) {
+      await ctx.reply(`❌ فشلت الاستعادة:\n<code>${escapeHtml(e?.message || "Unknown error")}</code>`, { parse_mode: "HTML" });
+    }
+  });
+
+  bot.on("message:document", async (ctx) => {
+    const caption = (ctx.message.caption || "").trim();
+    if (!caption.startsWith("/restore")) return;
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
+    try {
+      await runRestoreFromFile(ctx, ctx.message.document.file_id);
+    } catch (e: any) {
+      await ctx.reply(`❌ فشلت الاستعادة:\n<code>${escapeHtml(e?.message || "Unknown error")}</code>`, { parse_mode: "HTML" });
+    }
+  });
+
   bot.command("verify", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
     const targetId = Number(ctx.match?.trim());
@@ -417,4 +659,4 @@ export function createBot() {
   });
 
   return bot;
-  }
+          }
