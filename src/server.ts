@@ -24,6 +24,8 @@ const NEW_REF_WALLET_BONUS = 150;
 const NEW_REF_VERIFY_BONUS = 150;
 const AD_REWARD = 10;
 const AD_DAILY_LIMIT = 10;
+const AD_STREAK_3_BONUS = 15;
+const AD_STREAK_7_SPINS = 1;
 const WHEEL_AD_DAILY_LIMIT = 3;
 const MIN_WITHDRAW = 3000;
 const RARE_OFFER_LIMIT = 20;
@@ -34,6 +36,8 @@ const STREAK_REWARDS = [5, 10, 15, 25, 40, 60, 100];
 const REF_MILESTONES: Record<number, number> = { 50: 1500, 100: 3500, 250: 10000, 500: 25000, 1000: 60000 };
 
 const SHOP_PACKS = [
+  { id: "p_start", ton: 0.1, nano: "100000000", pyro: 100, tier: "bronze" },
+  { id: "p_mini", ton: 0.25, nano: "250000000", pyro: 260, tier: "bronze" },
   { id: "p1", ton: 0.5, nano: "500000000", pyro: 500, tier: "bronze" },
   { id: "p2", ton: 1, nano: "1000000000", pyro: 1050, tier: "bronze" },
   { id: "p3", ton: 2, nano: "2000000000", pyro: 2200, tier: "silver" },
@@ -48,6 +52,8 @@ const SHOP_PACKS = [
 
 const OFFER_PACKS = [
   { id: "o_vip5", ton: 5, nano: "5000000000", pyro: 7000, spins: 20, limit: VIP5_OFFER_LIMIT, tier: "vip" },
+  { id: "o_starter_plus", ton: 0.35, nano: "350000000", pyro: 380, spins: 2, tier: "emerald" },
+  { id: "o_spins3", ton: 0.25, nano: "250000000", pyro: 0, spins: 3, tier: "purple" },
   { id: "o_double", ton: 1, nano: "1000000000", pyro: 2100, oldPyro: 1050, tier: "gold" },
   { id: "o_withdraw", ton: 2.5, nano: "2500000000", pyro: 3200, tier: "emerald" },
   { id: "o_box", ton: 0.5, nano: "500000000", pyro: 550, pyroMin: 550, pyroMax: 2000, tier: "purple" },
@@ -176,6 +182,10 @@ async function ensureExtraSchema() {
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_streak INTEGER DEFAULT 0");
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS last_checkin_day TEXT");
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS spin_tickets INTEGER DEFAULT 0");
+  await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS is_banned INTEGER NOT NULL DEFAULT 0");
+  await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_streak_3_day TEXT");
+  await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_streak_7_day TEXT");
+  await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_2x_day TEXT");
   await execute(`CREATE TABLE IF NOT EXISTS withdrawals (
     id SERIAL PRIMARY KEY,
     telegram_id BIGINT NOT NULL,
@@ -205,15 +215,87 @@ async function ensureExtraSchema() {
     label TEXT NOT NULL,
     created_at BIGINT NOT NULL
   )`);
+  await execute(`CREATE TABLE IF NOT EXISTS promo_codes (
+    code TEXT PRIMARY KEY,
+    reward_type TEXT NOT NULL DEFAULT 'pyro',
+    reward_amount INTEGER NOT NULL,
+    max_uses INTEGER NOT NULL DEFAULT 100,
+    used_count INTEGER NOT NULL DEFAULT 0,
+    expires_at BIGINT,
+    require_ad INTEGER NOT NULL DEFAULT 1,
+    created_by BIGINT,
+    is_active INTEGER NOT NULL DEFAULT 1,
+    created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT
+  )`);
+  await execute(`CREATE TABLE IF NOT EXISTS promo_redemptions (
+    telegram_id BIGINT NOT NULL,
+    code TEXT NOT NULL,
+    reward_type TEXT NOT NULL DEFAULT 'pyro',
+    reward_amount INTEGER NOT NULL,
+    redeemed_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+    PRIMARY KEY (telegram_id, code)
+  )`);
   await execute("CREATE INDEX IF NOT EXISTS idx_users_referrer_id ON users(referrer_id)");
   await execute("CREATE INDEX IF NOT EXISTS idx_user_tasks_uid_day ON user_tasks(telegram_id, day_key)");
   await execute("CREATE INDEX IF NOT EXISTS idx_withdrawals_uid ON withdrawals(telegram_id)");
   await execute("CREATE INDEX IF NOT EXISTS idx_shop_orders_uid_pack ON shop_orders(telegram_id, pack_id, status)");
   await execute("CREATE INDEX IF NOT EXISTS idx_spin_history_uid ON spin_history(telegram_id)");
+  await execute("CREATE INDEX IF NOT EXISTS idx_promo_redemptions_code ON promo_redemptions(code)");
   schemaReady = true;
 }
 
 const knownUsers = new Set<number>();
+
+// Promo codes in-memory cache (avoids hammering Aiven on bursts)
+const PROMO_CACHE_TTL = 30000;
+type CachedPromo = {
+  code: string;
+  reward_type: string;
+  reward_amount: number;
+  max_uses: number;
+  used_count: number;
+  expires_at: number | null;
+  require_ad: number;
+  is_active: number;
+};
+let promoCache: { exp: number; map: Map<string, CachedPromo> } | null = null;
+const promoRateLimit = new Map<number, number>();
+
+export function clearPromoCache() {
+  promoCache = null;
+}
+
+async function getPromoMap(): Promise> {
+  const now = Date.now();
+  if (promoCache && promoCache.exp > now) return promoCache.map;
+  const rows = await query<any>(
+    "SELECT code, reward_type, reward_amount, max_uses, used_count, expires_at, require_ad, is_active FROM promo_codes WHERE is_active = 1"
+  );
+  const map = new Map<string, CachedPromo>();
+  for (const r of rows) {
+    map.set(String(r.code).toUpperCase(), {
+      code: String(r.code).toUpperCase(),
+      reward_type: r.reward_type || "pyro",
+      reward_amount: Number(r.reward_amount || 0),
+      max_uses: Number(r.max_uses || 0),
+      used_count: Number(r.used_count || 0),
+      expires_at: r.expires_at ? Number(r.expires_at) : null,
+      require_ad: Number(r.require_ad ?? 1),
+      is_active: Number(r.is_active ?? 1),
+    });
+  }
+  promoCache = { exp: now + PROMO_CACHE_TTL, map };
+  return map;
+}
+
+function checkPromoRate(uid: number): boolean {
+  const now = Date.now();
+  const last = promoRateLimit.get(uid) || 0;
+  if (now - last < 1500) return false;
+  if (promoRateLimit.size > 10000) promoRateLimit.clear();
+  promoRateLimit.set(uid, now);
+  return true;
+}
 
 const SHARED_TTL = 60000;
 let sharedMetaCache: {
@@ -308,6 +390,7 @@ function getCheckinInfo(user: any) {
   return {
     streak,
     claimedToday,
+    doubleClaimedToday: user?.checkin_2x_day === today,
     nextDay,
     nextReward: STREAK_REWARDS[nextDay - 1] || STREAK_REWARDS[0],
     rewards: STREAK_REWARDS,
@@ -473,6 +556,10 @@ export function createServer() {
       getBotUsername(),
     ]);
 
+    if (user?.is_banned) {
+      return res.status(403).json({ error: "حسابك محظور من استخدام التطبيق.", banned: true });
+    }
+
     const walletPyroBalance = await getWalletPyroBalance(user.ton_wallet);
     const hasWallet = (u: { ton_wallet: string | null }) => Boolean(u.ton_wallet && String(u.ton_wallet).trim());
     const activeRefs = refUsers.filter(hasWallet).length;
@@ -528,6 +615,8 @@ export function createServer() {
       verifyBonus: VERIFY_BONUS,
       adReward: AD_REWARD,
       adDailyLimit: AD_DAILY_LIMIT,
+      adStreak3Bonus: AD_STREAK_3_BONUS,
+      adStreak7Spins: AD_STREAK_7_SPINS,
       wheelAdDailyLimit: WHEEL_AD_DAILY_LIMIT,
       wheelSectors: WHEEL_SECTORS.map(({ type, value, label, color }) => ({ type, value, label, color })),
       spinPacks: SPIN_PACKS,
@@ -565,6 +654,9 @@ export function createServer() {
         inactiveReferrals: refUsers.length - activeRefs,
         refEarned,
         adsWatchedToday: adsToday,
+        adStreak3Claimed: user.ad_streak_3_day === today,
+        adStreak7Claimed: user.ad_streak_7_day === today,
+        checkin2xClaimed: user.checkin_2x_day === today,
         network: refUsers.slice(0, 20).map((u) => ({ name: u.first_name, username: u.username, active: hasWallet(u), verified: Boolean(u.is_verified) })),
         elapsedSeconds: elapsed,
         minedNow,
@@ -572,6 +664,198 @@ export function createServer() {
         secondsUntilNextMine: Math.max(0, cool - elapsed),
       },
     });
+  }));
+
+  app.post("/api/promo/check", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    if (!checkPromoRate(uid)) {
+      return res.status(429).json({ error: "انتظر لحظة قبل المحاولة مجدداً" });
+    }
+    const code = String((req.body as { code?: string })?.code || "").trim().toUpperCase();
+    if (!code || !/^[A-Z0-9_-]{3,24}$/.test(code)) {
+      return res.status(400).json({ error: "صيغة الكود غير صالحة" });
+    }
+    const map = await getPromoMap();
+    const promo = map.get(code);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (!promo || !promo.is_active) {
+      return res.status(404).json({ error: "الكود غير موجود أو تم إيقافه" });
+    }
+    if (promo.expires_at && promo.expires_at <= nowSec) {
+      return res.status(400).json({ error: "انتهت صلاحية هذا الكود" });
+    }
+    if (promo.used_count >= promo.max_uses) {
+      return res.status(400).json({ error: "نفدت جميع استخدامات هذا الكود" });
+    }
+    const used = await queryOne("SELECT 1 FROM promo_redemptions WHERE telegram_id = $1 AND code = $2", [uid, code]);
+    if (used) {
+      return res.status(400).json({ error: "لقد استخدمت هذا الكود مسبقاً" });
+    }
+    res.json({
+      valid: true,
+      code: promo.code,
+      rewardType: promo.reward_type,
+      rewardAmount: promo.reward_amount,
+      requireAd: Boolean(promo.require_ad),
+      remaining: Math.max(0, promo.max_uses - promo.used_count),
+    });
+  }));
+
+  app.post("/api/promo/claim", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    if (!checkPromoRate(uid)) {
+      return res.status(429).json({ error: "انتظر لحظة قبل المحاولة مجدداً" });
+    }
+    const code = String((req.body as { code?: string })?.code || "").trim().toUpperCase();
+    if (!code || !/^[A-Z0-9_-]{3,24}$/.test(code)) {
+      return res.status(400).json({ error: "صيغة الكود غير صالحة" });
+    }
+    const banRow = await queryOne<{ is_banned: number }>("SELECT COALESCE(is_banned, 0) AS is_banned FROM users WHERE telegram_id = $1", [uid]);
+    if (banRow?.is_banned) return res.status(403).json({ error: "حسابك محظور" });
+
+    const nowSec = Math.floor(Date.now() / 1000);
+    const row = await queryOne<{
+      code: string | null;
+      reward_type: string | null;
+      reward_amount: number | null;
+      used_count: number | null;
+      max_uses: number | null;
+      balance: number | null;
+      spin_tickets: number | null;
+    }>(
+      `WITH valid_p AS (
+         SELECT code, reward_type, reward_amount, max_uses, used_count
+         FROM promo_codes
+         WHERE code = $2
+           AND is_active = 1
+           AND (expires_at IS NULL OR expires_at > $3)
+           AND used_count < max_uses
+         FOR UPDATE
+       ),
+       ins AS (
+         INSERT INTO promo_redemptions (telegram_id, code, reward_type, reward_amount, redeemed_at)
+         SELECT $1, code, reward_type, reward_amount, $3
+         FROM valid_p
+         ON CONFLICT (telegram_id, code) DO NOTHING
+         RETURNING code, reward_type, reward_amount
+       ),
+       upd_p AS (
+         UPDATE promo_codes
+         SET used_count = used_count + 1
+         WHERE code = (SELECT code FROM ins)
+           AND used_count < max_uses
+         RETURNING used_count, max_uses
+       ),
+       upd_u AS (
+         UPDATE users
+         SET
+           balance = CASE WHEN (SELECT reward_type FROM ins) = 'pyro' THEN balance + (SELECT reward_amount FROM ins) ELSE balance END,
+           spin_tickets = CASE WHEN (SELECT reward_type FROM ins) = 'spins' THEN COALESCE(spin_tickets, 0) + (SELECT reward_amount FROM ins) ELSE spin_tickets END
+         WHERE telegram_id = $1 AND EXISTS (SELECT 1 FROM upd_p)
+         RETURNING balance, spin_tickets
+       )
+       SELECT
+         (SELECT code FROM ins) AS code,
+         (SELECT reward_type FROM ins) AS reward_type,
+         (SELECT reward_amount FROM ins) AS reward_amount,
+         (SELECT used_count FROM upd_p) AS used_count,
+         (SELECT max_uses FROM upd_p) AS max_uses,
+         (SELECT balance FROM upd_u) AS balance,
+         (SELECT spin_tickets FROM upd_u) AS spin_tickets`,
+      [uid, code, nowSec]
+    );
+
+    if (!row || !row.code || row.balance === null) {
+      clearPromoCache();
+      return res.status(400).json({ error: "تعذّر تفعيل الكود (ربما استُخدم مسبقاً أو انتهى)" });
+    }
+    if (Number(row.used_count) >= Number(row.max_uses)) {
+      clearPromoCache();
+    } else if (promoCache?.map.has(code)) {
+      promoCache.map.get(code)!.used_count = Number(row.used_count);
+    }
+
+    res.json({
+      claimed: true,
+      code: row.code,
+      rewardType: row.reward_type,
+      rewardAmount: Number(row.reward_amount || 0),
+      balance: Number(row.balance || 0),
+      spinTickets: Number(row.spin_tickets || 0),
+    });
+  }));
+
+  app.post("/api/ads/streak-claim", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const tier = Number((req.body as { tier?: number })?.tier);
+    if (tier !== 3 && tier !== 7) {
+      return res.status(400).json({ error: "Invalid streak tier" });
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const col = tier === 3 ? "ad_streak_3_day" : "ad_streak_7_day";
+    const row = await queryOne<{ ads_today: number; balance: number | null; spin_tickets: number | null }>(
+      `WITH cnt AS (
+         SELECT COUNT(*)::int AS total
+         FROM user_tasks
+         WHERE telegram_id = $1 AND day_key = $2 AND task_id LIKE 'ad_%'
+       ),
+       upd AS (
+         UPDATE users
+         SET
+           ${col} = $2,
+           balance = CASE WHEN $3 = 3 THEN balance + $4 ELSE balance END,
+           spin_tickets = CASE WHEN $3 = 7 THEN COALESCE(spin_tickets, 0) + $5 ELSE spin_tickets END
+         WHERE telegram_id = $1
+           AND (SELECT total FROM cnt) >= $3
+           AND (${col} IS NULL OR ${col} <> $2)
+         RETURNING balance, spin_tickets
+       )
+       SELECT (SELECT total FROM cnt) AS ads_today, (SELECT balance FROM upd) AS balance, (SELECT spin_tickets FROM upd) AS spin_tickets`,
+      [uid, today, tier, AD_STREAK_3_BONUS, AD_STREAK_7_SPINS]
+    );
+    if (!row || row.ads_today < tier) {
+      return res.status(400).json({ error: `شاهد ${tier} إعلانات أولاً اليوم` });
+    }
+    if (row.balance === null) {
+      return res.status(400).json({ error: "تم استلام هذه المكافأة اليوم مسبقاً" });
+    }
+    res.json({
+      claimed: true,
+      tier,
+      rewardPyro: tier === 3 ? AD_STREAK_3_BONUS : 0,
+      rewardSpins: tier === 7 ? AD_STREAK_7_SPINS : 0,
+      balance: Number(row.balance || 0),
+      spinTickets: Number(row.spin_tickets || 0),
+    });
+  }));
+
+  app.post("/api/checkin/double", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const today = new Date().toISOString().slice(0, 10);
+    const row = await queryOne<{ reward: number; balance: number }>(
+      `WITH eligible AS (
+         SELECT telegram_id, LEAST(7, GREATEST(1, COALESCE(checkin_streak, 1))) AS day_num
+         FROM users
+         WHERE telegram_id = $1
+           AND last_checkin_day = $2
+           AND (checkin_2x_day IS NULL OR checkin_2x_day <> $2)
+       ),
+       upd AS (
+         UPDATE users u
+         SET
+           checkin_2x_day = $2,
+           balance = u.balance + (($3::int[])[e.day_num])
+         FROM eligible e
+         WHERE u.telegram_id = e.telegram_id
+         RETURNING ($3::int[])[e.day_num] AS reward, u.balance
+       )
+       SELECT reward, balance FROM upd`,
+      [uid, today, STREAK_REWARDS]
+    );
+    if (!row) {
+      return res.status(400).json({ error: "استلم تسجيل الدخول اليومي أولاً (أو تمت المضاعفة اليوم)" });
+    }
+    res.json({ claimed: true, reward: Number(row.reward), balance: Number(row.balance) });
   }));
 
   app.post("/api/shop/start", wrap(async (req, res) => {
@@ -682,7 +966,7 @@ export function createServer() {
                 [finalAmount, bonusSpins, uid]
               );
               const buyer = uUpd.rows[0];
-              if (buyer?.referrer_id) {
+              if (buyer?.referrer_id && finalAmount > 0) {
                 refComm = Math.floor(finalAmount * 0.1);
                 if (refComm > 0) {
                   await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [refComm, Number(buyer.referrer_id)]);
@@ -701,11 +985,12 @@ export function createServer() {
           const adminId = (process.env.ADMIN_TELEGRAM_ID || "").trim();
           const tonVal = Number(order.ton_amount) / 1e9;
           if (isSpinOrder) {
-            if (adminId) sendTgMsg(adminId, `🎡 <b>شراء لفات عجلة الحظ!</b> (${escapeHtml(order.pack_id)})\n👤 ID: <code>${uid}</code>\n💎 دفع: <b>${tonVal} TON</b>\n🎟️ حصل على: <b>${finalAmount} لفة</b>`);
+            if (adminId) sendTgMsg(adminId, `🎡 <b>شراء لفات عجلة الحظ!</b> (${escapeHtml(order.pack_id)})\n👤 ID: <code>${uid}</code>\n💎 دفع: <b>${tonVal} GRAM</b>\n🎟️ حصل على: <b>${finalAmount} لفة</b>`);
             return res.json({ paid: true, tickets: finalAmount });
           }
           const spinNote = bonusSpins > 0 ? `\n🎡 لفات إضافية: <b>+${bonusSpins} لفة</b>` : "";
-          if (adminId) sendTgMsg(adminId, `🛒 <b>عملية شراء جديدة!</b> (${escapeHtml(order.pack_id)})\n👤 ID: <code>${uid}</code>\n💎 دفع: <b>${tonVal} TON</b>\n🪙 حصل على: <b>${finalAmount.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>${spinNote}`);
+          const pyroNote = finalAmount > 0 ? `\n🪙 حصل على: <b>${finalAmount.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>` : "";
+          if (adminId) sendTgMsg(adminId, `🛒 <b>عملية شراء جديدة!</b> (${escapeHtml(order.pack_id)})\n👤 ID: <code>${uid}</code>\n💎 دفع: <b>${tonVal} GRAM</b>${pyroNote}${spinNote}`);
           if (refId && refComm > 0) {
             sendTgMsg(refId, `💸 <b>عمولة شراء صديق!</b>\nقام <b>${escapeHtml(buyerName)}</b> بالشراء من المتجر.\n🎁 حصلت على عمولة 10%: <b>+${refComm.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>!`);
           }
@@ -805,11 +1090,12 @@ export function createServer() {
     try {
       await client.query("BEGIN");
       const uRes = await client.query(
-        "SELECT balance, is_verified, ton_wallet, first_name, username FROM users WHERE telegram_id = $1 FOR UPDATE",
+        "SELECT balance, is_verified, is_banned, ton_wallet, first_name, username FROM users WHERE telegram_id = $1 FOR UPDATE",
         [uid]
       );
       const u = uRes.rows[0];
-      if (!u || !u.is_verified) { await client.query("ROLLBACK"); return res.status(403).json({ error: "السحب متاح للمحافظ الموثّقة فقط" }); }
+      if (!u || u.is_banned) { await client.query("ROLLBACK"); return res.status(403).json({ error: "حسابك محظور من السحب" }); }
+      if (!u.is_verified) { await client.query("ROLLBACK"); return res.status(403).json({ error: "السحب متاح للمحافظ الموثّقة فقط" }); }
       wallet = String(u.ton_wallet || "").trim();
       if (!wallet) { await client.query("ROLLBACK"); return res.status(400).json({ error: "يرجى ربط محفظة TON أولاً" }); }
 
@@ -1196,4 +1482,4 @@ export function createServer() {
   });
 
   return app;
-}
+   }
