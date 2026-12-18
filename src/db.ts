@@ -15,6 +15,7 @@ try {
 export const pool = new Pool({
   connectionString,
   ssl: { rejectUnauthorized: false },
+  max: 10,
 });
 
 async function init() {
@@ -30,11 +31,20 @@ async function init() {
       is_verified INTEGER NOT NULL DEFAULT 0,
       verify_code TEXT,
       verify_tx_hash TEXT UNIQUE,
+      is_banned INTEGER NOT NULL DEFAULT 0,
+      ad_streak_3_day TEXT,
+      ad_streak_7_day TEXT,
+      checkin_2x_day TEXT,
       created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT
     );
     ALTER TABLE users ADD COLUMN IF NOT EXISTS is_verified INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS verify_code TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS verify_tx_hash TEXT UNIQUE;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS is_banned INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_streak_3_day TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_streak_7_day TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_2x_day TEXT;
+
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY,
       title TEXT NOT NULL,
@@ -61,6 +71,36 @@ async function init() {
       key TEXT PRIMARY KEY,
       value TEXT NOT NULL
     );
+
+    CREATE TABLE IF NOT EXISTS promo_codes (
+      code TEXT PRIMARY KEY,
+      reward_type TEXT NOT NULL DEFAULT 'pyro',
+      reward_amount INTEGER NOT NULL,
+      max_uses INTEGER NOT NULL DEFAULT 100,
+      used_count INTEGER NOT NULL DEFAULT 0,
+      expires_at BIGINT,
+      require_ad INTEGER NOT NULL DEFAULT 1,
+      created_by BIGINT,
+      is_active INTEGER NOT NULL DEFAULT 1,
+      created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT
+    );
+    CREATE TABLE IF NOT EXISTS promo_redemptions (
+      telegram_id BIGINT NOT NULL,
+      code TEXT NOT NULL,
+      reward_type TEXT NOT NULL DEFAULT 'pyro',
+      reward_amount INTEGER NOT NULL,
+      redeemed_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+      PRIMARY KEY (telegram_id, code)
+    );
+    CREATE TABLE IF NOT EXISTS promo_admins (
+      telegram_id BIGINT PRIMARY KEY,
+      added_by BIGINT,
+      added_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_promo_redemptions_code ON promo_redemptions(code);
+    CREATE INDEX IF NOT EXISTS idx_promo_codes_active ON promo_codes(is_active, expires_at);
+    CREATE INDEX IF NOT EXISTS idx_users_banned ON users(is_banned) WHERE is_banned = 1;
   `);
 
   const res = await pool.query("SELECT COUNT(*)::int AS c FROM tasks");
@@ -102,4 +142,4 @@ export async function execute(text: string, params: any[] = []): Promise<number>
   await dbReady;
   const res = await pool.query(text, params);
   return res.rowCount ?? 0;
-}
+                   }
