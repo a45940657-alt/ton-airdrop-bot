@@ -265,7 +265,7 @@ export function clearPromoCache() {
   promoCache = null;
 }
 
-async function getPromoMap():  {
+async function getPromoMap() {
   const now = Date.now();
   if (promoCache && promoCache.exp > now) return promoCache.map;
   const rows = await query<any>(
