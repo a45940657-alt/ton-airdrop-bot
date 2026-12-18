@@ -556,6 +556,9 @@ export function createServer() {
       getBotUsername(),
     ]);
 
+    if (!user) {
+      return res.status(404).json({ error: "User not found" });
+    }
     if (user?.is_banned) {
       return res.status(403).json({ error: "حسابك محظور من استخدام التطبيق.", banned: true });
     }
@@ -1482,4 +1485,4 @@ export function createServer() {
   });
 
   return app;
-   }
+    }
