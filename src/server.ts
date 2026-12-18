@@ -51,7 +51,6 @@ const SHOP_PACKS = [
 ];
 
 const OFFER_PACKS = [
-  { id: "o_vip5", ton: 5, nano: "5000000000", pyro: 7000, spins: 20, limit: VIP5_OFFER_LIMIT, tier: "vip" },
   { id: "o_starter_plus", ton: 0.35, nano: "350000000", pyro: 380, spins: 2, tier: "emerald" },
   { id: "o_spins3", ton: 0.25, nano: "250000000", pyro: 0, spins: 3, tier: "purple" },
   { id: "o_double", ton: 1, nano: "1000000000", pyro: 2100, oldPyro: 1050, tier: "gold" },
