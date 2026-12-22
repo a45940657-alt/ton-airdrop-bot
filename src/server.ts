@@ -3,7 +3,7 @@ import crypto from "crypto";
 import express, { NextFunction, Request, Response } from "express";
 import path from "path";
 import { config } from "./config";
-import { dbReady, execute, pool, query, queryOne } from "./db";
+import { dbReady, execute, getUserRiskReport, pool, query, queryOne, REF_FREE_BONUS, tryAwardFreeReferralBonus } from "./db";
 
 declare global {
   namespace Express {
@@ -27,7 +27,7 @@ const AD_DAILY_LIMIT = 10;
 const AD_STREAK_3_BONUS = 15;
 const AD_STREAK_7_SPINS = 1;
 const WHEEL_AD_DAILY_LIMIT = 3;
-const MIN_WITHDRAW = 3000;
+const MIN_WITHDRAW = 7000;
 const RARE_OFFER_LIMIT = 20;
 const VIP5_OFFER_LIMIT = 5;
 const VIP5_DURATION_SEC = 86400;
@@ -185,6 +185,7 @@ async function ensureExtraSchema() {
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_streak_3_day TEXT");
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_streak_7_day TEXT");
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_2x_day TEXT");
+  await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS ref_free_bonus_paid INTEGER NOT NULL DEFAULT 0");
   await execute(`CREATE TABLE IF NOT EXISTS withdrawals (
     id SERIAL PRIMARY KEY,
     telegram_id BIGINT NOT NULL,
@@ -245,7 +246,6 @@ async function ensureExtraSchema() {
 
 const knownUsers = new Set<number>();
 
-// Promo codes in-memory cache (avoids hammering Aiven on bursts)
 const PROMO_CACHE_TTL = 30000;
 type CachedPromo = {
   code: string;
@@ -428,15 +428,40 @@ function sendTgMsg(chatId: number | string, text: string, extra: Record<string, 
   }).catch(() => {});
 }
 
+async function notifyFreeRefBonus(telegramId: number | string) {
+  try {
+    const awarded = await tryAwardFreeReferralBonus(telegramId);
+    if (!awarded) return;
+    const u = await queryOne<{ referrer_id: string | null; first_name: string | null }>(
+      "SELECT referrer_id, first_name FROM users WHERE telegram_id = $1",
+      [telegramId]
+    );
+    if (!u?.referrer_id) return;
+    sendTgMsg(
+      String(u.referrer_id),
+      `✅ <b>إحالة نشطة ومكتملة!</b>\nأكمل صديقك <b>${escapeHtml(u.first_name || "صديقك")}</b> أول تعدين ومهمتي القناة والمجموعة.\n🎁 تم إضافة <b>+${REF_FREE_BONUS} ${escapeHtml(config.tokenSymbol)}</b> إلى رصيدك!`
+    );
+  } catch {}
+}
+
 async function notifyAdminWithdraw(w: { id: number; uid: number; name: string; username?: string | null; wallet: string; amount: number }) {
   const adminId = (process.env.ADMIN_TELEGRAM_ID || "").trim();
   if (!adminId) return;
+  let riskBlock = "";
+  try {
+    const risk = await getUserRiskReport(w.uid);
+    const reasonText = risk.reasons.length ? `\n• الأسباب: ${escapeHtml(risk.reasons.join("، "))}` : "";
+    riskBlock =
+      `\n\n📊 <b>مؤشر الخطر:</b> ${risk.level} (${risk.score}/100)` +
+      `\n• الإحالات: ${risk.total} | خاملة: ${risk.zeroMine} | موثقة: ${risk.verified}` +
+      `\n• أقصى رشقة/10د: ${risk.maxIn10m}${reasonText}`;
+  } catch {}
   const userTag = w.username ? `@${escapeHtml(w.username)}` : `ID: ${w.uid}`;
   const text =
     `💸 <b>طلب سحب جديد #${w.id}</b>\n\n` +
     `👤 المستخدم: ${escapeHtml(w.name)} (${userTag})\n` +
     `💰 الكمية: <b>${w.amount.toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>\n` +
-    `👛 المحفظة:\n<code>${escapeHtml(w.wallet)}</code>`;
+    `👛 المحفظة:\n<code>${escapeHtml(w.wallet)}</code>${riskBlock}`;
   sendTgMsg(adminId, text, {
     reply_markup: {
       inline_keyboard: [[
@@ -513,7 +538,7 @@ export function createServer() {
         sendTgMsg(
           refId,
           `🎉 <b>إحالة جديدة!</b>\nانضم <b>${refName}</b>${refTag} إلى البوت عبر رابط الإحالة الخاص بك.\n` +
-            `💡 ستحصل على <b>+${NEW_REF_WALLET_BONUS} ${escapeHtml(config.tokenSymbol)} + 🎡 لفة عجلة حظ</b> فور ربط محفظة TON + <b>+${NEW_REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند توثيقها!`
+            `💡 ستحصل على <b>+${REF_FREE_BONUS} ${escapeHtml(config.tokenSymbol)}</b> بعد إكمال صديقك أول تعدين + الانضمام للقناة والمجموعة، و<b>+${NEW_REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند توثيق محفظته!`
         );
       }
       if (knownUsers.size > 10000) knownUsers.clear();
@@ -608,7 +633,7 @@ export function createServer() {
       baseReward: config.miningReward,
       miningReward: levelInfo.reward,
       miningCooldownSeconds: cool,
-      referralBonusInviter: NEW_REF_WALLET_BONUS,
+      referralBonusInviter: REF_FREE_BONUS,
       referralVerifyBonus: NEW_REF_VERIFY_BONUS,
       referralBonusInvitee: config.referralBonusInvitee,
       verifyBonus: VERIFY_BONUS,
@@ -1266,6 +1291,7 @@ export function createServer() {
       await client.query("UPDATE users SET balance = $1, last_mine_at = $2 WHERE telegram_id = $3", [newBalance, now, uid]);
       await client.query("COMMIT");
     } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+    notifyFreeRefBonus(uid).catch(() => {});
     res.json({ reward, balance: newBalance, secondsUntilNextMine: cool, level: getLevelInfo(newBalance + walletPyro, config.miningReward) });
   }));
 
@@ -1312,6 +1338,7 @@ export function createServer() {
       await client.query("UPDATE users SET balance = balance + $1 WHERE telegram_id = $2", [task.reward, uid]);
       await client.query("COMMIT");
     } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+    notifyFreeRefBonus(uid).catch(() => {});
     res.json({ claimed: true, reward: task.reward });
   }));
 
@@ -1331,9 +1358,6 @@ export function createServer() {
 
     await dbReady;
     const client = await pool.connect();
-    let rewardedReferrerId: number | null = null;
-    let inviteeName = "صديقك";
-    let walletBonus = NEW_REF_WALLET_BONUS;
     try {
       await client.query("BEGIN");
       const uRes = await client.query("SELECT referrer_id, ton_wallet, is_verified, first_name, created_at FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
@@ -1363,31 +1387,15 @@ export function createServer() {
         return res.status(400).json({ error: "هذه المحفظة مرتبطة بحساب أو سحوبات أخرى بالفعل" });
       }
 
-      const isFirstWallet = !existingWallet;
       await client.query("UPDATE users SET ton_wallet = $1 WHERE telegram_id = $2", [ufAddr, uid]);
-      if (isFirstWallet && u?.referrer_id) {
-        walletBonus = getReferralRewards(u.created_at).wallet;
-        const ins = await client.query(
-          "INSERT INTO user_tasks (telegram_id, task_id, completed_at, day_key) VALUES ($1, $2, $3, 'once') ON CONFLICT (telegram_id, task_id, day_key) DO NOTHING",
-          [Number(u.referrer_id), `ref_w_${uid}`, Math.floor(Date.now() / 1000)]
-        );
-        if (ins.rowCount && ins.rowCount > 0) {
-          await client.query(
-            "UPDATE users SET balance = balance + $1, spin_tickets = COALESCE(spin_tickets, 0) + 1 WHERE telegram_id = $2",
-            [walletBonus, Number(u.referrer_id)]
-          );
-          rewardedReferrerId = Number(u.referrer_id);
-          inviteeName = u.first_name || "صديقك";
-        }
-      }
       await client.query("COMMIT");
-    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
-    if (rewardedReferrerId) {
-      sendTgMsg(
-        rewardedReferrerId,
-        `✅ <b>أصبحت إحالتك نشطة!</b>\nقام <b>${escapeHtml(inviteeName)}</b> بربط محفظته على شبكة TON.\n🎁 حصلت على <b>+${walletBonus} ${escapeHtml(config.tokenSymbol)}</b> + <b>1 🎡 لفة عجلة الحظ</b>!`
-      );
-    }
+    } catch (e: any) {
+      await client.query("ROLLBACK");
+      if (e?.code === "23505") {
+        return res.status(400).json({ error: "هذه المحفظة مرتبطة بحساب آخر بالفعل" });
+      }
+      throw e;
+    } finally { client.release(); }
     res.json({ saved: true, address: ufAddr });
   }));
 
@@ -1481,4 +1489,4 @@ export function createServer() {
   });
 
   return app;
-   }
+}
