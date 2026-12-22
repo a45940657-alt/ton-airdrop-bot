@@ -1,9 +1,8 @@
 import { Bot, InlineKeyboard, InputFile } from "grammy";
 import { config } from "./config";
-import { dbReady, execute, pool, query, queryOne } from "./db";
+import { dbReady, execute, getUserRiskReport, pool, query, queryOne, REF_FREE_BONUS } from "./db";
 import { hasAutoPayout, sendPyroJetton } from "./tonPayout";
 
-const REF_WALLET_BONUS = 150;
 const REF_VERIFY_BONUS = 150;
 const PROMO_MOD_MAX_PYRO = 75;
 const PROMO_MOD_MAX_SPINS = 2;
@@ -82,6 +81,7 @@ async function runRestoreFromFile(ctx: any, fileId: string, onPromoChanged?: () 
     ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_streak_3_day TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_streak_7_day TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_2x_day TEXT;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS ref_free_bonus_paid INTEGER NOT NULL DEFAULT 0;
     CREATE TABLE IF NOT EXISTS withdrawals (
       id SERIAL PRIMARY KEY,
       telegram_id BIGINT NOT NULL,
@@ -164,7 +164,7 @@ async function runRestoreFromFile(ctx: any, fileId: string, onPromoChanged?: () 
         "telegram_id", "username", "first_name", "balance", "last_mine_at", "referrer_id",
         "ton_wallet", "is_verified", "verify_code", "verify_tx_hash", "created_at",
         "checkin_streak", "last_checkin_day", "spin_tickets",
-        "is_banned", "ad_streak_3_day", "ad_streak_7_day", "checkin_2x_day",
+        "is_banned", "ad_streak_3_day", "ad_streak_7_day", "checkin_2x_day", "ref_free_bonus_paid",
       ],
       (d.users || []).map((u) => [
         u.telegram_id,
@@ -185,6 +185,7 @@ async function runRestoreFromFile(ctx: any, fileId: string, onPromoChanged?: () 
         u.ad_streak_3_day ?? null,
         u.ad_streak_7_day ?? null,
         u.checkin_2x_day ?? null,
+        Number(u.ref_free_bonus_paid ?? 0),
       ]),
       "ON CONFLICT (telegram_id) DO NOTHING"
     );
@@ -401,7 +402,7 @@ export function createBot(onPromoChanged?: () => void) {
         ctx.api.sendMessage(
           referrerId,
           `🎉 <b>إحالة جديدة!</b>\nانضم <b>${refName}</b>${refTag} إلى البوت عبر رابط الإحالة الخاص بك.\n` +
-            `💡 ستحصل على <b>+${REF_WALLET_BONUS} ${escapeHtml(config.tokenSymbol)} + 🎡 لفة عجلة حظ</b> فور ربط محفظة TON + <b>+${REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند توثيقها!`,
+            `💡 ستحصل على <b>+${REF_FREE_BONUS} ${escapeHtml(config.tokenSymbol)}</b> بعد إكمال صديقك أول تعدين + الانضمام للقناة والمجموعة، و<b>+${REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند توثيق محفظته!`,
           { parse_mode: "HTML" }
         ).catch(() => {});
       }
@@ -435,13 +436,13 @@ export function createBot(onPromoChanged?: () => void) {
     const botInfo = await ctx.api.getMe();
     const link = `https://t.me/${botInfo.username}?start=ref_${ctx.from.id}`;
     const countRow = await queryOne<{ total: number }>(
-      "SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1 AND ton_wallet IS NOT NULL AND ton_wallet <> ''",
+      "SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1 AND COALESCE(ref_free_bonus_paid, 0) = 1",
       [ctx.from.id]
     );
     await ctx.answerCallbackQuery();
     await ctx.reply(
-      `👥 عدد إحالاتك النشطة (ربطت المحفظة): <b>${countRow?.total ?? 0}</b>\n` +
-        `🎁 تحصل على <b>${REF_WALLET_BONUS} ${escapeHtml(config.tokenSymbol)} + 🎡 لفة عجلة حظ</b> عند ربط صديقك لمحفظته + <b>${REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند توثيقها (<b>${REF_WALLET_BONUS + REF_VERIFY_BONUS} إجمالاً</b>)!\n\n` +
+      `👥 عدد إحالاتك النشطة المكتملة: <b>${countRow?.total ?? 0}</b>\n` +
+        `🎁 تحصل على <b>${REF_FREE_BONUS} ${escapeHtml(config.tokenSymbol)}</b> بعد إكمال صديقك أول تعدين + الانضمام للقناة والمجموعة، + <b>${REF_VERIFY_BONUS} ${escapeHtml(config.tokenSymbol)}</b> عند توثيق محفظته (<b>${REF_FREE_BONUS + REF_VERIFY_BONUS} إجمالاً</b>)!\n\n` +
         `رابط الإحالة الخاص بك:\n<code>${link}</code>`,
       { parse_mode: "HTML" }
     );
@@ -553,6 +554,31 @@ export function createBot(onPromoChanged?: () => void) {
     const tid = Number(target.telegram_id);
     await execute("UPDATE users SET is_banned = 0 WHERE telegram_id = $1", [tid]);
     await ctx.reply(`✅ تم إلغاء حظر المستخدم <b>${escapeHtml(target.first_name || "مستخدم")}</b> (<code>${tid}</code>).`, { parse_mode: "HTML" });
+  });
+
+  bot.command("checkuser", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
+    const raw = ctx.match?.trim();
+    if (!raw) {
+      return ctx.reply("⚠️ اكتب معرّف المستخدم أو اليوزرنيم:\n<code>/checkuser 123456789</code>\n<code>/checkuser @username</code>", { parse_mode: "HTML" });
+    }
+    const u = /^\d+$/.test(raw)
+      ? await queryOne<any>("SELECT telegram_id, first_name, username, is_banned FROM users WHERE telegram_id = $1", [Number(raw)])
+      : await queryOne<any>("SELECT telegram_id, first_name, username, is_banned FROM users WHERE LOWER(username) = LOWER($1) LIMIT 1", [raw.replace(/^@/, "")]);
+    if (!u) return ctx.reply("❌ لم يتم العثور على هذا المستخدم في البوت.");
+    const uid = Number(u.telegram_id);
+    const risk = await getUserRiskReport(uid);
+    const reasonText = risk.reasons.length ? risk.reasons.map((r) => `• ${escapeHtml(r)}`).join("\n") : "• لا توجد مؤشرات خطر واضحة";
+    const uTag = u.username ? `@${escapeHtml(u.username)}` : "بدون يوزر";
+    await ctx.reply(
+      `🛡️ <b>تقرير مؤشر الخطر</b>\n\n` +
+        `👤 ${escapeHtml(u.first_name || "مستخدم")} (${uTag}) — <code>${uid}</code>\n` +
+        `📊 النتيجة: <b>${risk.level} (${risk.score}/100)</b>\n` +
+        `👥 الإحالات: <b>${risk.total}</b> | خاملة: <b>${risk.zeroMine}</b> | موثقة: <b>${risk.verified}</b>\n` +
+        `⚡ أقصى رشقة/10د: <b>${risk.maxIn10m}</b>\n\n` +
+        `<b>التفاصيل:</b>\n${reasonText}`,
+      { parse_mode: "HTML" }
+    );
   });
 
   bot.command("addpromoadmin", async (ctx) => {
@@ -739,7 +765,7 @@ export function createBot(onPromoChanged?: () => void) {
     if (!u) return ctx.reply("❌ لم يتم العثور على هذا المستخدم في البوت.");
 
     const uid = Number(u.telegram_id);
-    const [refs, wds, orders] = await Promise.all([
+    const [refs, wds, orders, risk] = await Promise.all([
       query<{ telegram_id: string; first_name: string; username: string | null; balance: number; ton_wallet: string | null; is_verified: number }>(
         "SELECT telegram_id, first_name, username, balance, ton_wallet, is_verified FROM users WHERE referrer_id = $1 ORDER BY balance DESC, created_at DESC",
         [uid]
@@ -749,6 +775,7 @@ export function createBot(onPromoChanged?: () => void) {
         "SELECT COUNT(*)::int AS total, COALESCE(SUM(pyro_amount), 0)::bigint AS pyro FROM shop_orders WHERE telegram_id = $1 AND status = 'paid'",
         [uid]
       ),
+      getUserRiskReport(uid),
     ]);
 
     const activeRefs = refs.filter((r) => Boolean(r.ton_wallet && r.ton_wallet.trim())).length;
@@ -758,6 +785,7 @@ export function createBot(onPromoChanged?: () => void) {
     const sym = escapeHtml(config.tokenSymbol);
     const uTag = u.username ? `@${escapeHtml(u.username)}` : "بدون يوزر";
     const walletTxt = u.ton_wallet ? `<code>${escapeHtml(u.ton_wallet)}</code>` : "غير مربوطة";
+    const riskReasons = risk.reasons.length ? ` (${escapeHtml(risk.reasons.join("، "))})` : "";
 
     let msg =
       `👤 <b>تفاصيل المستخدم</b>\n` +
@@ -770,7 +798,8 @@ export function createBot(onPromoChanged?: () => void) {
       `• لفات العجلة: <b>${Number(u.spin_tickets || 0)} 🎡</b>\n` +
       `• المسحوب: <b>${paidWd.toLocaleString()} ${sym}</b> (معلّق: ${pendWd.toLocaleString()})\n` +
       `• مشتريات المتجر: <b>${orders?.total ?? 0}</b> (${Number(orders?.pyro ?? 0).toLocaleString()} ${sym})\n` +
-      `• المُحيل: ${u.referrer_id ? `<code>${escapeHtml(String(u.referrer_id))}</code>` : "لا يوجد"}\n\n` +
+      `• المُحيل: ${u.referrer_id ? `<code>${escapeHtml(String(u.referrer_id))}</code>` : "لا يوجد"}\n` +
+      `• 📊 مؤشر الخطر: <b>${risk.level} (${risk.score}/100)</b>${riskReasons}\n\n` +
       `👥 <b>الإحالات (${refs.length})</b> — نشطة: <b>${activeRefs}</b> | موثّقة: <b>${verifiedRefs}</b>\n`;
 
     if (!refs.length) {
@@ -888,12 +917,14 @@ export function createBot(onPromoChanged?: () => void) {
     );
     if (!rows.length) return ctx.reply("📭 لا توجد طلبات سحب معلّقة حالياً.");
     for (const r of rows) {
+      const risk = await getUserRiskReport(String(r.telegram_id));
       const kb = new InlineKeyboard()
         .text("✅ تم الدفع", `w_paid_${r.id}`)
         .text("❌ رفض وإرجاع", `w_reject_${r.id}`);
       await ctx.reply(
         `💸 <b>طلب #${r.id}</b> — <b>${Number(r.amount).toLocaleString()} ${escapeHtml(config.tokenSymbol)}</b>\n` +
           `👤 ID: <code>${escapeHtml(String(r.telegram_id))}</code>\n` +
+          `📊 الخطر: <b>${risk.level} (${risk.score}/100)</b> — إحالات: ${risk.total} (خاملة: ${risk.zeroMine})\n` +
           `👛 <code>${escapeHtml(r.wallet_address)}</code>`,
         { parse_mode: "HTML", reply_markup: kb }
       );
@@ -1017,4 +1048,4 @@ export function createBot(onPromoChanged?: () => void) {
   });
 
   return bot;
-      }
+}
