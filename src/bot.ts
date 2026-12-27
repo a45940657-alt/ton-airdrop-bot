@@ -1,6 +1,6 @@
 import { Bot, InlineKeyboard, InputFile } from "grammy";
 import { config } from "./config";
-import { dbReady, execute, getUserRiskReport, pool, query, queryOne, REF_FREE_BONUS } from "./db";
+import { dbReady, execute, getGameFinanceReport, getUserRiskReport, pool, query, queryOne, REF_FREE_BONUS } from "./db";
 import { hasAutoPayout, sendPyroJetton } from "./tonPayout";
 
 const REF_VERIFY_BONUS = 150;
@@ -9,6 +9,11 @@ const PROMO_MOD_MAX_SPINS = 2;
 
 function escapeHtml(text: string) {
   return text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function fmtGram(nano: string | bigint | number): string {
+  const v = Number(BigInt(nano || 0)) / 1e9;
+  return v.toLocaleString("en-US", { minimumFractionDigits: 0, maximumFractionDigits: 4 });
 }
 
 function getAdminId(): number {
@@ -82,6 +87,7 @@ async function runRestoreFromFile(ctx: any, fileId: string, onPromoChanged?: () 
     ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_streak_7_day TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_2x_day TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS ref_free_bonus_paid INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS gram_balance_nano BIGINT NOT NULL DEFAULT 0;
     CREATE TABLE IF NOT EXISTS withdrawals (
       id SERIAL PRIMARY KEY,
       telegram_id BIGINT NOT NULL,
@@ -136,6 +142,55 @@ async function runRestoreFromFile(ctx: any, fileId: string, onPromoChanged?: () 
       added_by BIGINT,
       added_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT
     );
+    CREATE TABLE IF NOT EXISTS gram_deposits (
+      id SERIAL PRIMARY KEY,
+      telegram_id BIGINT NOT NULL,
+      amount_nano BIGINT NOT NULL,
+      memo_code TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL DEFAULT 'pending',
+      tx_hash TEXT UNIQUE,
+      created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+      paid_at BIGINT
+    );
+    CREATE TABLE IF NOT EXISTS gram_withdrawals (
+      id SERIAL PRIMARY KEY,
+      telegram_id BIGINT NOT NULL,
+      amount_nano BIGINT NOT NULL,
+      wallet TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      tx_hash TEXT,
+      created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+      processed_at BIGINT
+    );
+    CREATE TABLE IF NOT EXISTS game_rounds (
+      id SERIAL PRIMARY KEY,
+      telegram_id BIGINT NOT NULL,
+      game TEXT NOT NULL,
+      currency TEXT NOT NULL,
+      bet_amount BIGINT NOT NULL,
+      payout_amount BIGINT NOT NULL DEFAULT 0,
+      fee_amount BIGINT NOT NULL DEFAULT 0,
+      multiplier NUMERIC(12, 4) NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'active',
+      state_json TEXT,
+      created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+      finished_at BIGINT
+    );
+    CREATE TABLE IF NOT EXISTS pvp_rooms (
+      id SERIAL PRIMARY KEY,
+      game TEXT NOT NULL DEFAULT 'rps',
+      currency TEXT NOT NULL,
+      bet_amount BIGINT NOT NULL,
+      creator_id BIGINT NOT NULL,
+      creator_move TEXT NOT NULL,
+      opponent_id BIGINT,
+      opponent_move TEXT,
+      winner_id BIGINT,
+      fee_amount BIGINT NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+      finished_at BIGINT
+    );
   `);
 
   const client = await pool.connect();
@@ -151,6 +206,10 @@ async function runRestoreFromFile(ctx: any, fileId: string, onPromoChanged?: () 
     promo_codes: 0,
     promo_redemptions: 0,
     promo_admins: 0,
+    gram_deposits: 0,
+    gram_withdrawals: 0,
+    game_rounds: 0,
+    pvp_rooms: 0,
   };
   const nowSec = Math.floor(Date.now() / 1000);
 
@@ -161,7 +220,7 @@ async function runRestoreFromFile(ctx: any, fileId: string, onPromoChanged?: () 
       client,
       "users",
       [
-        "telegram_id", "username", "first_name", "balance", "last_mine_at", "referrer_id",
+        "telegram_id", "username", "first_name", "balance", "gram_balance_nano", "last_mine_at", "referrer_id",
         "ton_wallet", "is_verified", "verify_code", "verify_tx_hash", "created_at",
         "checkin_streak", "last_checkin_day", "spin_tickets",
         "is_banned", "ad_streak_3_day", "ad_streak_7_day", "checkin_2x_day", "ref_free_bonus_paid",
@@ -171,6 +230,7 @@ async function runRestoreFromFile(ctx: any, fileId: string, onPromoChanged?: () 
         u.username ?? null,
         u.first_name ?? "مستخدم",
         Number(u.balance ?? 0),
+        String(u.gram_balance_nano ?? "0"),
         Number(u.last_mine_at ?? 0),
         u.referrer_id ?? null,
         u.ton_wallet ?? null,
@@ -333,7 +393,84 @@ async function runRestoreFromFile(ctx: any, fileId: string, onPromoChanged?: () 
       "ON CONFLICT (telegram_id) DO NOTHING"
     );
 
-    for (const tbl of ["withdrawals", "shop_orders", "announcements", "spin_history"]) {
+    counts.gram_deposits = await batchInsert(
+      client,
+      "gram_deposits",
+      ["id", "telegram_id", "amount_nano", "memo_code", "status", "tx_hash", "created_at", "paid_at"],
+      (d.gram_deposits || []).map((gd) => [
+        Number(gd.id),
+        gd.telegram_id,
+        String(gd.amount_nano ?? "0"),
+        gd.memo_code,
+        gd.status ?? "pending",
+        gd.tx_hash ?? null,
+        Number(gd.created_at ?? nowSec),
+        gd.paid_at ?? null,
+      ]),
+      "ON CONFLICT (id) DO NOTHING"
+    );
+
+    counts.gram_withdrawals = await batchInsert(
+      client,
+      "gram_withdrawals",
+      ["id", "telegram_id", "amount_nano", "wallet", "status", "tx_hash", "created_at", "processed_at"],
+      (d.gram_withdrawals || []).map((gw) => [
+        Number(gw.id),
+        gw.telegram_id,
+        String(gw.amount_nano ?? "0"),
+        gw.wallet,
+        gw.status ?? "pending",
+        gw.tx_hash ?? null,
+        Number(gw.created_at ?? nowSec),
+        gw.processed_at ?? null,
+      ]),
+      "ON CONFLICT (id) DO NOTHING"
+    );
+
+    counts.game_rounds = await batchInsert(
+      client,
+      "game_rounds",
+      ["id", "telegram_id", "game", "currency", "bet_amount", "payout_amount", "fee_amount", "multiplier", "status", "state_json", "created_at", "finished_at"],
+      (d.game_rounds || []).map((gr) => [
+        Number(gr.id),
+        gr.telegram_id,
+        gr.game,
+        gr.currency,
+        String(gr.bet_amount ?? "0"),
+        String(gr.payout_amount ?? "0"),
+        String(gr.fee_amount ?? "0"),
+        Number(gr.multiplier ?? 0),
+        gr.status ?? "active",
+        gr.state_json ?? null,
+        Number(gr.created_at ?? nowSec),
+        gr.finished_at ?? null,
+      ]),
+      "ON CONFLICT (id) DO NOTHING"
+    );
+
+    counts.pvp_rooms = await batchInsert(
+      client,
+      "pvp_rooms",
+      ["id", "game", "currency", "bet_amount", "creator_id", "creator_move", "opponent_id", "opponent_move", "winner_id", "fee_amount", "status", "created_at", "finished_at"],
+      (d.pvp_rooms || []).map((pr) => [
+        Number(pr.id),
+        pr.game ?? "rps",
+        pr.currency,
+        String(pr.bet_amount ?? "0"),
+        pr.creator_id,
+        pr.creator_move,
+        pr.opponent_id ?? null,
+        pr.opponent_move ?? null,
+        pr.winner_id ?? null,
+        String(pr.fee_amount ?? "0"),
+        pr.status ?? "open",
+        Number(pr.created_at ?? nowSec),
+        pr.finished_at ?? null,
+      ]),
+      "ON CONFLICT (id) DO NOTHING"
+    );
+
+    for (const tbl of ["withdrawals", "shop_orders", "announcements", "spin_history", "gram_deposits", "gram_withdrawals", "game_rounds", "pvp_rooms"]) {
       await client.query(
         `SELECT setval(pg_get_serial_sequence('${tbl}', 'id'), COALESCE((SELECT MAX(id) FROM ${tbl}), 1), (SELECT COUNT(*) > 0 FROM ${tbl}))`
       );
@@ -355,11 +492,12 @@ async function runRestoreFromFile(ctx: any, fileId: string, onPromoChanged?: () 
       `☑️ سجلات المهام: <b>${counts.user_tasks}</b>\n` +
       `💸 السحوبات: <b>${counts.withdrawals}</b>\n` +
       `🛒 المشتريات: <b>${counts.shop_orders}</b>\n` +
-      `📰 الإعلانات: <b>${counts.announcements}</b>\n` +
-      `⚙️ الإعدادات: <b>${counts.app_settings}</b>\n` +
-      `🎡 سجل العجلة: <b>${counts.spin_history}</b>\n` +
+      `💎 إيداعات GRAM: <b>${counts.gram_deposits}</b>\n` +
+      `💎 سحوبات GRAM: <b>${counts.gram_withdrawals}</b>\n` +
+      `🎮 جولات الألعاب: <b>${counts.game_rounds}</b>\n` +
+      `⚔️ غرف PvP: <b>${counts.pvp_rooms}</b>\n` +
       `🎁 الأكواد الترويجية: <b>${counts.promo_codes}</b>\n\n` +
-      `تحقق الآن عبر أمر /stats`,
+      `تحقق الآن عبر أمر /stats و /gameprofit`,
     { parse_mode: "HTML" }
   );
 }
@@ -427,7 +565,7 @@ export function createBot(onPromoChanged?: () => void) {
     const safeName = escapeHtml(user.first_name || "مستخدم");
     await ctx.reply(
       `أهلاً بك يا ${safeName} في بوت <b>${escapeHtml(config.tokenName)} (${escapeHtml(config.tokenSymbol)})</b>!\n\n` +
-        `⛏️ ابدأ التعدين اليومي، أنجز المهام، وادعُ أصدقاءك لجمع المزيد من النقاط قبل الإطلاق على شبكة TON.`,
+        `⛏️ ابدأ التعدين اليومي، أنجز المهام، العب في ساحة الألعاب، وادعُ أصدقاءك لجمع المزيد من النقاط قبل الإطلاق على شبكة TON.`,
       { parse_mode: "HTML", reply_markup: keyboard }
     );
   });
@@ -446,6 +584,137 @@ export function createBot(onPromoChanged?: () => void) {
         `رابط الإحالة الخاص بك:\n<code>${link}</code>`,
       { parse_mode: "HTML" }
     );
+  });
+
+  // === أزرار دفع/رفض سحوبات GRAM ===
+  bot.callbackQuery(/^gw_(paid|reject)_(\d+)$/, async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) {
+      return ctx.answerCallbackQuery({ text: "⛔ للمشرف فقط", show_alert: true });
+    }
+    const action = ctx.match[1];
+    const wid = Number(ctx.match[2]);
+    const now = Math.floor(Date.now() / 1000);
+    const client = await pool.connect();
+    let uid = 0;
+    let amountNano = "0";
+    try {
+      await client.query("BEGIN");
+      const res = await client.query(
+        "SELECT id, telegram_id, amount_nano, status FROM gram_withdrawals WHERE id = $1 FOR UPDATE",
+        [wid]
+      );
+      const row = res.rows[0];
+      if (!row || row.status !== "pending") {
+        await client.query("ROLLBACK");
+        return ctx.answerCallbackQuery({ text: "تمت معالجة هذا الطلب مسبقاً", show_alert: true });
+      }
+      uid = Number(row.telegram_id);
+      amountNano = String(row.amount_nano);
+      if (action === "paid") {
+        await client.query("UPDATE gram_withdrawals SET status = 'paid', processed_at = $1 WHERE id = $2", [now, wid]);
+      } else {
+        await client.query("UPDATE gram_withdrawals SET status = 'rejected', processed_at = $1 WHERE id = $2", [now, wid]);
+        await client.query("UPDATE users SET gram_balance_nano = COALESCE(gram_balance_nano, 0) + $1 WHERE telegram_id = $2", [amountNano, uid]);
+      }
+      await client.query("COMMIT");
+    } catch (e) {
+      await client.query("ROLLBACK");
+      throw e;
+    } finally {
+      client.release();
+    }
+
+    await ctx.answerCallbackQuery({ text: action === "paid" ? "✅ تم تأكيد دفع GRAM" : "❌ تم الرفض وإرجاع الرصيد" });
+    const oldText = ctx.callbackQuery.message?.text || "";
+    const statusLine = action === "paid" ? "\n\n✅ تم تأكيد دفع GRAM" : "\n\n❌ تم الرفض وإرجاع رصيد GRAM";
+    try {
+      await ctx.editMessageText(escapeHtml(oldText) + statusLine, { parse_mode: "HTML" });
+    } catch {}
+    try {
+      const msg =
+        action === "paid"
+          ? `✅ تم تنفيذ طلب سحب GRAM #${wid} وإرسال <b>${fmtGram(amountNano)} GRAM</b> إلى محفظتك!`
+          : `❌ تم رفض طلب سحب GRAM #${wid} وإرجاع <b>${fmtGram(amountNano)} GRAM</b> إلى رصيدك.`;
+      await ctx.api.sendMessage(uid, msg, { parse_mode: "HTML" });
+    } catch {}
+  });
+
+  // === أمر تقرير صافي الأرباح مفصولاً عن أموال المستخدمين ===
+  bot.command("gameprofit", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
+    const r = await getGameFinanceReport();
+    const gameLabel = (g: string) => (g === "rocket" ? "🚀 الصاروخ" : g === "mines" ? "💣 الألغام" : "✂️ حجر ورقة مقص");
+
+    let breakdownTxt = "لا توجد جولات مكتملة بعد.";
+    if (r.breakdown.length > 0) {
+      breakdownTxt = r.breakdown
+        .map((b) => {
+          const isGram = b.currency === "gram";
+          const sym = isGram ? "GRAM" : escapeHtml(config.tokenSymbol);
+          const f = (v: string) => (isGram ? fmtGram(v) : Number(BigInt(v)).toLocaleString("en-US"));
+          return (
+            `• <b>${gameLabel(b.game)} (${sym})</b> — ${b.rounds} جولة\n` +
+            `  رهانات: ${f(b.totalBet)} | مدفوع: ${f(b.totalPayout)}\n` +
+            `  صافي الربح: <b>${f(b.houseProfit)} ${sym}</b> (${b.profitPct.toFixed(2)}%)`
+          );
+        })
+        .join("\n\n");
+    }
+
+    const msg =
+      `📊 <b>تقرير الأرباح والسيولة (الألعاب)</b>\n\n` +
+      `👥 <b>أموال المستخدمين (التزامات يجب بقاؤها بالمحفظة):</b>\n` +
+      `• أرصدة اللاعبين: <b>${fmtGram(r.userBalancesNano)} GRAM</b> (${r.holdersCount} مستخدم)\n` +
+      `• سحوبات معلّقة: <b>${fmtGram(r.pendingWdNano)} GRAM</b> (${r.pendingWdCount} طلب)\n` +
+      `• <b>إجمالي الالتزامات:</b> <b>${fmtGram(r.totalLiabilitiesNano)} GRAM</b>\n\n` +
+      `💰 <b>حركة محفظتك الدفترية (GRAM):</b>\n` +
+      `• إجمالي الإيداعات المؤكدة: <b>${fmtGram(r.paidDepositsNano)} GRAM</b> (${r.paidDepositsCount})\n` +
+      `• إجمالي السحوبات المدفوعة: <b>${fmtGram(r.paidWdNano)} GRAM</b> (${r.paidWdCount})\n` +
+      `• الرصيد الدفتري بالمحفظة: <b>${fmtGram(r.walletLedgerNano)} GRAM</b>\n` +
+      `• 🟢 <b>صافي ربحك المتاح بأمان:</b> <b>${fmtGram(r.safeNetProfitNano)} GRAM</b>\n\n` +
+      `🎮 <b>تفصيل الربح لكل لعبة:</b>\n${breakdownTxt}`;
+
+    await ctx.reply(msg, { parse_mode: "HTML" });
+  });
+
+  bot.command("gramwithdraws", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
+    const rows = await query<{ id: number; telegram_id: string; wallet: string; amount_nano: string }>(
+      "SELECT id, telegram_id, wallet, amount_nano FROM gram_withdrawals WHERE status = 'pending' ORDER BY id ASC LIMIT 10"
+    );
+    if (!rows.length) return ctx.reply("📭 لا توجد طلبات سحب GRAM معلّقة حالياً.");
+    for (const r of rows) {
+      const kb = new InlineKeyboard()
+        .text("✅ تم دفع GRAM", `gw_paid_${r.id}`)
+        .text("❌ رفض وإرجاع", `gw_reject_${r.id}`);
+      await ctx.reply(
+        `💎 <b>سحب GRAM #${r.id}</b> — <b>${fmtGram(r.amount_nano)} GRAM</b>\n` +
+          `👤 ID: <code>${escapeHtml(String(r.telegram_id))}</code>\n` +
+          `👛 <code>${escapeHtml(r.wallet)}</code>`,
+        { parse_mode: "HTML", reply_markup: kb }
+      );
+    }
+  });
+
+  bot.command("creditgram", async (ctx) => {
+    if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
+    const parts = (ctx.match || "").trim().split(/\s+/).filter(Boolean);
+    if (parts.length < 2) {
+      return ctx.reply("⚠️ لإضافة رصيد GRAM يدوياً (لحالات الخطأ في كود الإيداع):\n<code>/creditgram USER_ID AMOUNT</code>", { parse_mode: "HTML" });
+    }
+    const tid = Number(parts[0]);
+    const amt = Number(parts[1]);
+    if (!Number.isInteger(tid) || tid <= 0 || !Number.isFinite(amt) || amt <= 0) {
+      return ctx.reply("⚠️ تأكد من الـ ID والمبلغ.");
+    }
+    const nano = BigInt(Math.round(amt * 1e9));
+    const upd = await queryOne<{ gram_balance_nano: string }>(
+      "UPDATE users SET gram_balance_nano = COALESCE(gram_balance_nano, 0) + $1 WHERE telegram_id = $2 RETURNING gram_balance_nano",
+      [nano.toString(), tid]
+    );
+    if (!upd) return ctx.reply("❌ المستخدم غير موجود.");
+    await ctx.reply(`✅ تمت إضافة <b>${fmtGram(nano)} GRAM</b> إلى المستخدم <code>${tid}</code>.\nرصيده الجديد: <b>${fmtGram(upd.gram_balance_nano)} GRAM</b>`, { parse_mode: "HTML" });
+    ctx.api.sendMessage(tid, `💎 تمت إضافة <b>+${fmtGram(nano)} GRAM</b> إلى رصيد الألعاب الخاص بك!`, { parse_mode: "HTML" }).catch(() => {});
   });
 
   bot.callbackQuery(/^w_(paid|reject)_(\d+)$/, async (ctx) => {
@@ -794,7 +1063,8 @@ export function createBot(onPromoChanged?: () => void) {
       `• الحالة: ${u.is_banned ? "🚫 محظور" : "🟢 نشط"}\n` +
       `• التوثيق: ${u.is_verified ? "✅ موثّق" : "⏳ غير موثّق"}\n` +
       `• المحفظة: ${walletTxt}\n` +
-      `• الرصيد الحالي: <b>${Number(u.balance || 0).toLocaleString()} ${sym}</b>\n` +
+      `• رصيد ${sym}: <b>${Number(u.balance || 0).toLocaleString()} ${sym}</b>\n` +
+      `• رصيد GRAM: <b>${fmtGram(u.gram_balance_nano || 0)} GRAM</b>\n` +
       `• لفات العجلة: <b>${Number(u.spin_tickets || 0)} 🎡</b>\n` +
       `• المسحوب: <b>${paidWd.toLocaleString()} ${sym}</b> (معلّق: ${pendWd.toLocaleString()})\n` +
       `• مشتريات المتجر: <b>${orders?.total ?? 0}</b> (${Number(orders?.pyro ?? 0).toLocaleString()} ${sym})\n` +
@@ -834,6 +1104,7 @@ export function createBot(onPromoChanged?: () => void) {
     const [
       users, withdrawals, shop_orders, tasks, user_tasks, announcements, app_settings,
       spin_history, promo_codes, promo_redemptions, promo_admins,
+      gram_deposits, gram_withdrawals, game_rounds, pvp_rooms,
     ] = await Promise.all([
       safeQuery("SELECT * FROM users ORDER BY created_at ASC"),
       safeQuery("SELECT * FROM withdrawals ORDER BY id ASC"),
@@ -846,6 +1117,10 @@ export function createBot(onPromoChanged?: () => void) {
       safeQuery("SELECT * FROM promo_codes ORDER BY created_at ASC"),
       safeQuery("SELECT * FROM promo_redemptions ORDER BY redeemed_at ASC"),
       safeQuery("SELECT * FROM promo_admins ORDER BY added_at ASC"),
+      safeQuery("SELECT * FROM gram_deposits ORDER BY id ASC"),
+      safeQuery("SELECT * FROM gram_withdrawals ORDER BY id ASC"),
+      safeQuery("SELECT * FROM game_rounds ORDER BY id ASC"),
+      safeQuery("SELECT * FROM pvp_rooms ORDER BY id ASC"),
     ]);
     const payload = {
       exportedAt: new Date().toISOString(),
@@ -856,10 +1131,15 @@ export function createBot(onPromoChanged?: () => void) {
         tasks: tasks.length,
         spin_history: spin_history.length,
         promo_codes: promo_codes.length,
+        gram_deposits: gram_deposits.length,
+        gram_withdrawals: gram_withdrawals.length,
+        game_rounds: game_rounds.length,
+        pvp_rooms: pvp_rooms.length,
       },
       data: {
         users, withdrawals, shop_orders, tasks, user_tasks, announcements, app_settings,
         spin_history, promo_codes, promo_redemptions, promo_admins,
+        gram_deposits, gram_withdrawals, game_rounds, pvp_rooms,
       },
     };
     const jsonBuf = Buffer.from(JSON.stringify(payload, null, 2), "utf8");
@@ -869,8 +1149,8 @@ export function createBot(onPromoChanged?: () => void) {
         `💾 <b>نسخة احتياطية كاملة (${day})</b>\n` +
         `👥 المستخدمون: <b>${users.length}</b>\n` +
         `💸 السحوبات: <b>${withdrawals.length}</b>\n` +
-        `🛒 المشتريات: <b>${shop_orders.length}</b>\n` +
-        `🎡 سجل العجلة: <b>${spin_history.length}</b>\n` +
+        `💎 إيداعات/سحوبات GRAM: <b>${gram_deposits.length} / ${gram_withdrawals.length}</b>\n` +
+        `🎮 جولات الألعاب: <b>${game_rounds.length}</b>\n` +
         `🎁 الأكواد: <b>${promo_codes.length}</b>`,
       parse_mode: "HTML",
     });
@@ -943,12 +1223,14 @@ export function createBot(onPromoChanged?: () => void) {
       wallet_users: number;
       banned_users: number;
       total_balance: string;
+      total_gram_nano: string;
     }>(
       `SELECT COUNT(*)::int AS total_users,
               COUNT(*) FILTER (WHERE is_verified = 1)::int AS verified_users,
               COUNT(*) FILTER (WHERE ton_wallet IS NOT NULL)::int AS wallet_users,
               COUNT(*) FILTER (WHERE COALESCE(is_banned, 0) = 1)::int AS banned_users,
-              COALESCE(SUM(balance), 0)::bigint AS total_balance
+              COALESCE(SUM(balance), 0)::bigint AS total_balance,
+              COALESCE(SUM(gram_balance_nano), 0)::bigint AS total_gram_nano
        FROM users`
     );
     const t = await queryOne<{ total: number }>("SELECT COUNT(*)::int AS total FROM tasks");
@@ -958,7 +1240,8 @@ export function createBot(onPromoChanged?: () => void) {
         `👥 إجمالي المستخدمين: <b>${u?.total_users ?? 0}</b>\n` +
         `🛡️ الموثقون: <b>${u?.verified_users ?? 0}</b>\n` +
         `👛 المحافظ المربوطة: <b>${u?.wallet_users ?? 0}</b>${bannedLine}\n` +
-        `💰 إجمالي الأرصدة: <b>${Number(u?.total_balance ?? 0).toLocaleString("en-US")} ${escapeHtml(config.tokenSymbol)}</b>\n` +
+        `💰 إجمالي أرصدة ${escapeHtml(config.tokenSymbol)}: <b>${Number(u?.total_balance ?? 0).toLocaleString("en-US")}</b>\n` +
+        `💎 إجمالي أرصدة GRAM: <b>${fmtGram(u?.total_gram_nano ?? 0)} GRAM</b>\n` +
         `📋 عدد المهام: <b>${t?.total ?? 0}</b>`,
       { parse_mode: "HTML" }
     );
