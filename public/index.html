@@ -167,6 +167,7 @@
       </div>
     </div>
     <button id="wheelFab" class="wheel-fab" onclick="openWheelModal()"><div class="wheel-fab-inner">🎡</div><span id="wheelBadge" class="wheel-badge">0</span></button>
+    <button class="wheel-fab" style="bottom:206px;background:linear-gradient(135deg,#059669,#10b981);border-color:#a7f3d0;animation:none;box-shadow:0 0 18px rgba(16,185,129,.7)" onclick="location.href='/games.html'" title="الألعاب"><div class="wheel-fab-inner" style="background:#052e1e">🎮</div></button>
     <button id="offersFab" class="offers-fab" onclick="openOffersModal()">🔥 <span id="offersFabTxt">العروض</span> <span class="hot-badge">HOT</span></button>
     <button id="shopFab" class="shop-fab" onclick="openShopModal()">🛒 <span id="shopFabTxt">المتجر</span></button>
   </div>
@@ -587,7 +588,7 @@
       const anns=d.announcements||[];
       document.getElementById("annList").innerHTML=anns.length?anns.map(a=>`<div class="ann-item"><div style="font-weight:800;font-size:14px;color:#fcd34d">${esc(a.title)}</div>${a.body?`<div style="font-size:12px;color:var(--mut);margin-top:4px;line-height:1.5">${esc(a.body)}</div>`:""}</div>`).join(""):`<div style="text-align:center;color:var(--mut);font-size:13px">${tr("noann")}</div>`;
       document.getElementById("roadList").innerHTML=tr("rm").map(x=>`<div class="ann-item" style="font-size:13px;font-weight:700">${x}</div>`).join("");
-      const ib=d.referralBonusInviter||50,rv=d.referralVerifyBonus||150,ie=d.referralBonusInvitee||0,act=d.user.activeReferrals||0,inact=d.user.inactiveReferrals||0;
+      const ib=d.referralBonusInviter||50,rv=d.referralVerifyBonus||150,ie=d.referralBonusInvitee||0,act=d.user.qualifiedReferrals??d.user.activeReferrals??0,inact=d.user.inactiveReferrals||0;
       document.getElementById("refSub").textContent=tr("rs",ib,rv,d.tokenSymbol);document.getElementById("refRules").innerHTML=tr("rr",ib,rv,ie,d.tokenSymbol);
       document.getElementById("refTotalEarned").textContent=`${d.user.refEarned??(act*ib)} ${d.tokenSymbol}`;document.getElementById("refActVal").textContent=act;document.getElementById("refInactVal").textContent=inact;
       st.refLink=d.botUsername?`https://t.me/${d.botUsername}?start=ref_${d.user.id}`:"";document.getElementById("refLinkBox").textContent=st.refLink||tr("rle");
