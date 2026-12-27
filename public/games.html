@@ -1,0 +1,443 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>PYRO Arena — الألعاب</title>
+  <script src="https://telegram.org/js/telegram-web-app.js"></script>
+  <script src="https://unpkg.com/@tonconnect/ui@latest/dist/tonconnect-ui.min.js"></script>
+  <style>
+    :root{--bg:#050203;--card:rgba(18,7,10,.9);--bd:rgba(245,158,11,.26);--pri:#dc2626;--gold:#f59e0b;--ok:#10b981;--err:#fb7185;--txt:#f8fafc;--mut:#a1a1aa}
+    *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif}
+    body{margin:0;padding:12px 14px 40px;background:radial-gradient(circle at 80% 10%,rgba(245,158,11,.15) 0%,transparent 42%),radial-gradient(circle at 50% 34%,rgba(185,28,28,.4) 0%,var(--bg) 74%);background-color:var(--bg);color:var(--txt);min-height:100vh}
+    .top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
+    .back{background:#1c090d;color:#fcd34d;border:1px solid var(--bd);border-radius:999px;padding:7px 14px;font-size:12px;font-weight:800;cursor:pointer;text-decoration:none}
+    .bals{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+    .bal-pill{background:#16070a;border:1px solid var(--bd);border-radius:999px;padding:5px 11px;font-size:12px;font-weight:900;color:#fcd34d;direction:ltr}
+    .bal-pill.g{color:#38bdf8;border-color:rgba(56,189,248,.45)}
+    .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}
+    .tab{background:#16070a;border:1px solid var(--bd);color:var(--mut);border-radius:14px;padding:10px 4px;font-size:12px;font-weight:800;cursor:pointer;text-align:center}
+    .tab.active{background:linear-gradient(135deg,#b91c1c,#f59e0b);color:#fff;border-color:#fde047}
+    .card{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:14px;margin-bottom:12px}
+    .sec{display:none}.sec.active{display:block}
+    .cur-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:10px}
+    .cur-btn{padding:10px;border-radius:12px;border:1px solid var(--bd);background:#110508;color:var(--mut);font-weight:800;font-size:13px;cursor:pointer}
+    .cur-btn.active{border-color:#fde047;background:rgba(245,158,11,.2);color:#fcd34d}
+    .cur-btn.g.active{border-color:#38bdf8;background:rgba(56,189,248,.18);color:#7dd3fc}
+    .in{width:100%;background:#110508;border:1px solid var(--bd);border-radius:12px;padding:11px 12px;color:#fff;font-size:16px;font-weight:800;outline:none}
+    .btn{width:100%;padding:13px;border:none;border-radius:14px;font-size:15px;font-weight:900;cursor:pointer;color:#fff;background:linear-gradient(90deg,#b91c1c,#ef4444,#f59e0b);box-shadow:0 6px 20px rgba(220,38,38,.35)}
+    .btn:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+    .btn-ok{background:linear-gradient(90deg,#059669,#10b981)}
+    .btn-out{background:transparent;border:1px solid var(--gold);color:#fcd34d;box-shadow:none}
+    .btn-sm{width:auto;padding:7px 12px;font-size:12px;border-radius:999px}
+    .row{display:flex;gap:8px;align-items:center;margin-bottom:10px}
+    .rocket-box{background:radial-gradient(circle at 50% 80%,rgba(220,38,38,.32),#090305 75%);border:1px solid var(--bd);border-radius:16px;padding:24px 12px;text-align:center;margin-bottom:12px}
+    .r-mult{font-size:44px;font-weight:900;color:#fcd34d;direction:ltr}
+    .r-mult.boom{color:var(--err)}.r-mult.win{color:var(--ok)}
+    .mines-grid{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:12px 0}
+    .tile{aspect-ratio:1;border-radius:12px;border:1px solid var(--bd);background:#1b090d;color:#fff;font-size:20px;font-weight:900;display:flex;align-items:center;justify-content:center;cursor:pointer}
+    .tile.safe{background:rgba(16,185,129,.22);border-color:var(--ok)}
+    .tile.boom{background:rgba(244,63,94,.28);border-color:var(--err)}
+    .moves{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
+    .mv{padding:12px 6px;border-radius:14px;border:1px solid var(--bd);background:#110508;color:#fff;font-size:13px;font-weight:800;cursor:pointer;text-align:center}
+    .mv.active{border-color:#fde047;background:rgba(245,158,11,.22)}
+    .item{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#110508;border:1px solid var(--bd);border-radius:12px;padding:10px 12px;margin-bottom:8px;font-size:13px}
+    .toast{position:fixed;top:14px;left:16px;right:16px;padding:12px 14px;border-radius:12px;font-size:13px;font-weight:700;z-index:999;display:none;text-align:center}
+    .toast.ok{background:var(--ok);color:#fff;display:block}.toast.error{background:#be123c;color:#fff;display:block}
+    .lbl{font-size:12px;color:var(--mut);margin-bottom:6px;font-weight:700}
+  </style>
+</head>
+<body>
+  <div id="toast" class="toast"></div>
+
+  <div class="top">
+    <a class="back" href="/">← التطبيق</a>
+    <div class="bals">
+      <div id="pyroBal" class="bal-pill">0 PYRO</div>
+      <div id="gramBal" class="bal-pill g">0 GRAM</div>
+    </div>
+  </div>
+
+  <div class="tabs">
+    <button class="tab active" onclick="openTab('rocket',this)">🚀 الصاروخ</button>
+    <button class="tab" onclick="openTab('mines',this)">💣 الألغام</button>
+    <button class="tab" onclick="openTab('pvp',this)">✂️ PvP</button>
+    <button class="tab" onclick="openTab('gram',this)">💎 GRAM</button>
+  </div>
+
+  <!-- 1) الصاروخ -->
+  <div id="sec-rocket" class="sec active">
+    <div class="card">
+      <div class="cur-row">
+        <button class="cur-btn active" data-c="pyro" onclick="setCur('pyro')">🪙 PYRO</button>
+        <button class="cur-btn g" data-c="gram" onclick="setCur('gram')">💎 GRAM</button>
+      </div>
+      <div class="rocket-box">
+        <div style="font-size:28px;margin-bottom:4px" id="rIco">🚀</div>
+        <div id="rMult" class="r-mult">1.00x</div>
+        <div id="rStatus" style="font-size:12px;color:var(--mut);margin-top:4px">اضبط الرهان واضغط انطلاق</div>
+      </div>
+      <div class="row">
+        <div style="flex:1"><div class="lbl">قيمة الرهان</div><input id="rBet" class="in" type="number" step="any" value="50" /></div>
+        <div style="flex:1"><div class="lbl">سحب تلقائي (اختياري)</div><input id="rAuto" class="in" type="number" step="0.1" placeholder="مثلاً 2.0" /></div>
+      </div>
+      <button id="rStartBtn" class="btn" onclick="rocketStart()">🚀 انطلاق</button>
+      <button id="rCashBtn" class="btn btn-ok" style="display:none;margin-top:8px" onclick="rocketCashout()">💰 اسحب الربح الآن</button>
+    </div>
+  </div>
+
+  <!-- 2) الألغام -->
+  <div id="sec-mines" class="sec">
+    <div class="card">
+      <div class="cur-row">
+        <button class="cur-btn active" data-c="pyro" onclick="setCur('pyro')">🪙 PYRO</button>
+        <button class="cur-btn g" data-c="gram" onclick="setCur('gram')">💎 GRAM</button>
+      </div>
+      <div class="row">
+        <div style="flex:1"><div class="lbl">قيمة الرهان</div><input id="mBet" class="in" type="number" step="any" value="50" /></div>
+        <div style="flex:1"><div class="lbl">عدد الألغام (1-15)</div><input id="mCount" class="in" type="number" min="1" max="15" value="3" /></div>
+      </div>
+      <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:800;margin:6px 0">
+        <span>المضاعف: <b id="mMult" style="color:#fcd34d">1.00x</b></span>
+        <span id="mInfo" style="color:var(--mut)">جاهز للبدء</span>
+      </div>
+      <div id="mGrid" class="mines-grid"></div>
+      <button id="mStartBtn" class="btn" onclick="minesStart()">💣 ابدأ الجولة</button>
+      <button id="mCashBtn" class="btn btn-ok" style="display:none;margin-top:8px" onclick="minesCashout()">💰 اسحب الربح</button>
+    </div>
+  </div>
+
+  <!-- 3) حجر ورقة مقص PvP -->
+  <div id="sec-pvp" class="sec">
+    <div class="card">
+      <div style="font-weight:900;font-size:15px;margin-bottom:8px">⚔️ إنشاء تحدّي جديد (عمولة 5%)</div>
+      <div class="cur-row">
+        <button class="cur-btn active" data-c="pyro" onclick="setCur('pyro')">🪙 PYRO</button>
+        <button class="cur-btn g" data-c="gram" onclick="setCur('gram')">💎 GRAM</button>
+      </div>
+      <div class="lbl">اختر حركتك</div>
+      <div class="moves">
+        <button class="mv active" data-m="rock" onclick="setMove('rock')">🪨 حجر</button>
+        <button class="mv" data-m="paper" onclick="setMove('paper')">📄 ورقة</button>
+        <button class="mv" data-m="scissors" onclick="setMove('scissors')">✂️ مقص</button>
+      </div>
+      <div class="row">
+        <input id="pBet" class="in" type="number" step="any" value="50" />
+        <button class="btn btn-sm" style="height:46px;padding:0 18px" onclick="pvpCreate()">إنشاء غرفة</button>
+      </div>
+    </div>
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+        <b style="font-size:14px">🔥 الغرف المفتوحة</b>
+        <button class="btn btn-out btn-sm" onclick="loadState()">تحديث</button>
+      </div>
+      <div id="pvpList"></div>
+    </div>
+  </div>
+
+  <!-- 4) محفظة GRAM (إيداع / سحب) -->
+  <div id="sec-gram" class="sec">
+    <div class="card">
+      <div style="font-weight:900;font-size:15px;margin-bottom:6px">💎 إيداع GRAM (عملة TON)</div>
+      <div class="lbl">الحد الأدنى للإيداع: 0.1 GRAM — التحقق آلي عبر شبكة TON</div>
+      <div id="ton-connect" style="margin:8px 0"></div>
+      <div class="row">
+        <input id="gdAmt" class="in" type="number" step="0.1" value="1" placeholder="1" />
+        <button class="btn btn-sm" style="height:46px;padding:0 18px" onclick="depositGram()">إيداع</button>
+      </div>
+      <button id="gdCheckBtn" class="btn btn-out btn-sm" style="width:100%;display:none" onclick="checkGramDeposit(true)">🔄 فحص آخر إيداع</button>
+    </div>
+
+    <div class="card">
+      <div style="font-weight:900;font-size:15px;margin-bottom:6px">💸 سحب GRAM</div>
+      <div class="lbl">الحد الأدنى للسحب: 10 GRAM (للمحافظ الموثّقة فقط)</div>
+      <div class="row">
+        <input id="gwAmt" class="in" type="number" step="0.1" placeholder="10" />
+        <button class="btn btn-ok btn-sm" style="height:46px;padding:0 18px" onclick="withdrawGram()">طلب سحب</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <b style="font-size:14px;display:block;margin-bottom:8px">🕒 سجل إيداعات وسحوبات GRAM</b>
+      <div id="gHist"></div>
+    </div>
+  </div>
+
+  <script>
+    const tg = window.Telegram?.WebApp; if (tg) { tg.ready(); tg.expand(); }
+    const initData = tg?.initData || "";
+    let cur = "pyro", move = "rock", tc = null, pendingDepId = null;
+    let rRoundId = null, rTimer = null, rStartTs = 0, rCurrentMult = 1, rBusy = false;
+    let mRoundId = null, mRevealed = [], mMines = [], mActive = false;
+
+    const esc = s => String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
+    const fmtG = v => Number(v || 0).toLocaleString("en-US", { maximumFractionDigits: 4 });
+    function toast(m, t="ok"){ const e=document.getElementById("toast"); e.textContent=m; e.className="toast "+t; setTimeout(()=>e.className="toast",3500); }
+    async function api(u, o={}){
+      const r = await fetch(u, { ...o, headers: { "Content-Type":"application/json", "x-telegram-init-data": initData, ...(o.headers||{}) }});
+      const d = await r.json().catch(()=>({}));
+      if (!r.ok) throw new Error(d.error || "حدث خطأ");
+      return d;
+    }
+    function setBals(p, g){
+      if (typeof p === "number") document.getElementById("pyroBal").textContent = `${p.toLocaleString("en-US")} PYRO`;
+      if (typeof g === "number") document.getElementById("gramBal").textContent = `${fmtG(g)} GRAM`;
+    }
+    function setCur(c){
+      cur = c;
+      document.querySelectorAll(".cur-btn").forEach(b => b.classList.toggle("active", b.dataset.c === c));
+      const def = c === "gram" ? "0.5" : "50";
+      document.getElementById("rBet").value = def;
+      document.getElementById("mBet").value = def;
+      document.getElementById("pBet").value = def;
+    }
+    function setMove(m){
+      move = m;
+      document.querySelectorAll(".mv").forEach(b => b.classList.toggle("active", b.dataset.m === m));
+    }
+    function openTab(id, btn){
+      document.querySelectorAll(".sec").forEach(s => s.classList.remove("active"));
+      document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
+      document.getElementById("sec-" + id).classList.add("active");
+      btn.classList.add("active");
+      if (id === "gram") loadGramHist();
+      if (id === "pvp") loadState();
+    }
+
+    // === الصاروخ ===
+    async function rocketStart(){
+      if (rRoundId) return;
+      const amt = Number(document.getElementById("rBet").value);
+      try {
+        const d = await api("/api/games/rocket/start", { method:"POST", body: JSON.stringify({ currency: cur, amount: amt }) });
+        setBals(d.pyroBalance, d.gramBalance);
+        rRoundId = d.roundId; rStartTs = Date.now(); rCurrentMult = 1;
+        document.getElementById("rIco").textContent = "🚀";
+        document.getElementById("rMult").className = "r-mult";
+        document.getElementById("rStatus").textContent = "الصاروخ يحلق... اسحب ربحك قبل الانفجار!";
+        document.getElementById("rStartBtn").style.display = "none";
+        document.getElementById("rCashBtn").style.display = "block";
+        const auto = Number(document.getElementById("rAuto").value || 0);
+        rTimer = setInterval(() => {
+          const sec = (Date.now() - rStartTs) / 1000;
+          rCurrentMult = Math.min(100, +(1 + Math.pow(sec * 0.42, 1.45)).toFixed(2));
+          document.getElementById("rMult").textContent = rCurrentMult.toFixed(2) + "x";
+          document.getElementById("rCashBtn").textContent = `💰 اسحب عند ${rCurrentMult.toFixed(2)}x`;
+          if (auto >= 1.05 && rCurrentMult >= auto && !rBusy) {
+            rCurrentMult = auto;
+            rocketCashout();
+          }
+        }, 80);
+      } catch(e){ toast(e.message, "error"); }
+    }
+    async function rocketCashout(){
+      if (!rRoundId || rBusy) return;
+      rBusy = true;
+      if (rTimer) { clearInterval(rTimer); rTimer = null; }
+      const target = Math.max(1.01, rCurrentMult);
+      try {
+        const r = await api("/api/games/rocket/cashout", { method:"POST", body: JSON.stringify({ roundId: rRoundId, targetMult: target }) });
+        setBals(r.pyroBalance, r.gramBalance);
+        const rm = document.getElementById("rMult");
+        if (r.won) {
+          document.getElementById("rIco").textContent = "🎉";
+          rm.className = "r-mult win";
+          rm.textContent = r.cashoutMult.toFixed(2) + "x";
+          document.getElementById("rStatus").textContent = `ربحت ${r.payout} (انفجر عند ${r.crashPoint}x)`;
+          toast(`🎉 ربحت ${r.payout}!`);
+        } else {
+          document.getElementById("rIco").textContent = "💥";
+          rm.className = "r-mult boom";
+          rm.textContent = r.crashPoint.toFixed(2) + "x";
+          document.getElementById("rStatus").textContent = `انفجر الصاروخ عند ${r.crashPoint}x`;
+          toast("💥 انفجر الصاروخ!", "error");
+        }
+      } catch(e){ toast(e.message, "error"); }
+      finally {
+        rRoundId = null; rBusy = false;
+        document.getElementById("rStartBtn").style.display = "block";
+        document.getElementById("rCashBtn").style.display = "none";
+      }
+    }
+
+    // === الألغام ===
+    function renderMinesGrid(){
+      const g = document.getElementById("mGrid");
+      g.innerHTML = Array.from({length:25}, (_, i) => {
+        const isSafe = mRevealed.includes(i), isBoom = mMines.includes(i);
+        const cls = isBoom ? "tile boom" : isSafe ? "tile safe" : "tile";
+        const txt = isBoom ? "💣" : isSafe ? "💎" : "";
+        return `<button class="${cls}" onclick="minesPick(${i})" ${(!mActive || isSafe) ? "disabled" : ""}>${txt}</button>`;
+      }).join("");
+    }
+    async function minesStart(){
+      const amt = Number(document.getElementById("mBet").value);
+      const minesCount = Number(document.getElementById("mCount").value);
+      try {
+        const d = await api("/api/games/mines/start", { method:"POST", body: JSON.stringify({ currency: cur, amount: amt, minesCount }) });
+        setBals(d.pyroBalance, d.gramBalance);
+        mRoundId = d.roundId; mRevealed = []; mMines = []; mActive = true;
+        document.getElementById("mMult").textContent = "1.00x";
+        document.getElementById("mInfo").textContent = `ألغام: ${minesCount}`;
+        document.getElementById("mStartBtn").style.display = "none";
+        document.getElementById("mCashBtn").style.display = "block";
+        document.getElementById("mCashBtn").disabled = true;
+        renderMinesGrid();
+      } catch(e){ toast(e.message, "error"); }
+    }
+    async function minesPick(i){
+      if (!mActive || !mRoundId) return;
+      try {
+        const r = await api("/api/games/mines/pick", { method:"POST", body: JSON.stringify({ roundId: mRoundId, index: i }) });
+        mRevealed = r.revealed || mRevealed;
+        if (r.hitMine) {
+          mActive = false; mMines = r.mines || [i];
+          setBals(r.pyroBalance, r.gramBalance);
+          document.getElementById("mInfo").textContent = "💥 أصبت لغماً!";
+          document.getElementById("mStartBtn").style.display = "block";
+          document.getElementById("mCashBtn").style.display = "none";
+          toast("💥 حظ أوفر!", "error");
+        } else if (r.status === "won") {
+          mActive = false; mMines = r.mines || [];
+          setBals(r.pyroBalance, r.gramBalance);
+          document.getElementById("mMult").textContent = r.multiplier + "x";
+          document.getElementById("mInfo").textContent = `🎉 ربحت ${r.payout}`;
+          document.getElementById("mStartBtn").style.display = "block";
+          document.getElementById("mCashBtn").style.display = "none";
+          toast(`🎉 فوز كامل! +${r.payout}`);
+        } else {
+          document.getElementById("mMult").textContent = r.multiplier + "x";
+          document.getElementById("mInfo").textContent = `الربح الحالي: ${r.potentialPayout}`;
+          document.getElementById("mCashBtn").disabled = false;
+          document.getElementById("mCashBtn").textContent = `💰 اسحب ${r.potentialPayout} (${r.multiplier}x)`;
+        }
+        renderMinesGrid();
+      } catch(e){ toast(e.message, "error"); }
+    }
+    async function minesCashout(){
+      if (!mActive || !mRoundId) return;
+      try {
+        const r = await api("/api/games/mines/cashout", { method:"POST", body: JSON.stringify({ roundId: mRoundId }) });
+        mActive = false; mMines = r.mines || [];
+        setBals(r.pyroBalance, r.gramBalance);
+        document.getElementById("mInfo").textContent = `✅ سحبت ${r.payout}`;
+        document.getElementById("mStartBtn").style.display = "block";
+        document.getElementById("mCashBtn").style.display = "none";
+        toast(`🎉 مبروك! ربحت ${r.payout}`);
+        renderMinesGrid();
+      } catch(e){ toast(e.message, "error"); }
+    }
+
+    // === PvP ===
+    async function pvpCreate(){
+      const amt = Number(document.getElementById("pBet").value);
+      try {
+        const d = await api("/api/games/pvp/create", { method:"POST", body: JSON.stringify({ currency: cur, amount: amt, move }) });
+        setBals(d.pyroBalance, d.gramBalance);
+        toast(`✅ تم إنشاء الغرفة #${d.roomId}`);
+        loadState();
+      } catch(e){ toast(e.message, "error"); }
+    }
+    async function pvpCancel(id){
+      try {
+        const d = await api("/api/games/pvp/cancel", { method:"POST", body: JSON.stringify({ roomId: id }) });
+        setBals(d.pyroBalance, d.gramBalance);
+        toast("✅ تم إلغاء الغرفة وإرجاع الرهان");
+        loadState();
+      } catch(e){ toast(e.message, "error"); }
+    }
+    async function pvpJoin(id){
+      try {
+        const d = await api("/api/games/pvp/join", { method:"POST", body: JSON.stringify({ roomId: id, move }) });
+        setBals(d.pyroBalance, d.gramBalance);
+        const ico = m => m === "rock" ? "🪨" : m === "paper" ? "📄" : "✂️";
+        if (d.result === "win") toast(`🏆 فزت! (${ico(d.yourMove)} ضد ${ico(d.opponentMove)}) +${d.payout}`);
+        else if (d.result === "draw") toast(`🤝 تعادل! (${ico(d.yourMove)} ضد ${ico(d.opponentMove)}) أُعيد رهانك`);
+        else toast(`😔 خسرت (${ico(d.yourMove)} ضد ${ico(d.opponentMove)})`, "error");
+        loadState();
+      } catch(e){ toast(e.message, "error"); }
+    }
+
+    // === GRAM ===
+    async function depositGram(){
+      if (!tc?.wallet?.account?.address) { toast("⚠️ اربط محفظة TON أولاً", "error"); return; }
+      const amt = Number(document.getElementById("gdAmt").value);
+      try {
+        const d = await api("/api/gram/deposit/start", { method:"POST", body: JSON.stringify({ amount: amt }) });
+        pendingDepId = d.depositId;
+        document.getElementById("gdCheckBtn").style.display = "block";
+        await tc.sendTransaction({ validUntil: Math.floor(Date.now()/1000)+300, messages: [{ address: d.receiver, amount: d.amount, payload: d.payload }] });
+        toast("⏳ جاري تأكيد الإيداع على شبكة TON...");
+        for (let i=0; i<8; i++) {
+          await new Promise(r => setTimeout(r, 4500));
+          if (await checkGramDeposit(false)) return;
+        }
+        toast("لم يصل التأكيد بعد، اضغط فحص بعد لحظات", "error");
+      } catch(e){ toast(e.message, "error"); }
+    }
+    async function checkGramDeposit(manual){
+      try {
+        const r = await api("/api/gram/deposit/check", { method:"POST", body: JSON.stringify({ depositId: pendingDepId }) });
+        if (r.paid) {
+          pendingDepId = null;
+          document.getElementById("gdCheckBtn").style.display = "none";
+          setBals(undefined, r.gramBalance);
+          toast(`🎉 تم إضافة +${r.amountGram} GRAM!`);
+          loadGramHist();
+          return true;
+        }
+        if (manual) toast("لم يُؤكد الإيداع بعد، انتظر ثوانٍ", "error");
+      } catch(e){ if (manual) toast(e.message, "error"); }
+      return false;
+    }
+    async function withdrawGram(){
+      const amt = Number(document.getElementById("gwAmt").value);
+      try {
+        const r = await api("/api/gram/withdraw", { method:"POST", body: JSON.stringify({ amount: amt }) });
+        setBals(undefined, r.gramBalance);
+        document.getElementById("gwAmt").value = "";
+        toast(`✅ تم إرسال طلب سحب ${r.amountGram} GRAM`);
+        loadGramHist();
+      } catch(e){ toast(e.message, "error"); }
+    }
+    async function loadGramHist(){
+      try {
+        const h = await api("/api/gram/history");
+        const box = document.getElementById("gHist");
+        const rows = [
+          ...h.deposits.map(d => `<div class="item"><div><b>إيداع +${d.amountGram} GRAM</b><div style="font-size:11px;color:var(--mut)">${esc(d.memo)}</div></div><span>${d.status === "paid" ? "✅ مؤكد" : "⏳ معلّق"}</span></div>`),
+          ...h.withdrawals.map(w => `<div class="item"><div><b>سحب -${w.amountGram} GRAM</b></div><span>${w.status === "paid" ? "✅ مدفوع" : w.status === "rejected" ? "❌ مرفوض" : "⏳ مراجعة"}</span></div>`),
+        ];
+        box.innerHTML = rows.length ? rows.join("") : `<div style="text-align:center;color:var(--mut);font-size:13px">لا توجد عمليات بعد</div>`;
+      } catch {}
+    }
+
+    async function loadState(){
+      try {
+        const s = await api("/api/games/state");
+        setBals(s.pyroBalance, s.gramBalance);
+        if (s.minesActive && !mActive) {
+          mRoundId = s.minesActive.roundId; mRevealed = s.minesActive.revealed || []; mMines = []; mActive = true;
+          document.getElementById("mMult").textContent = s.minesActive.multiplier + "x";
+          document.getElementById("mStartBtn").style.display = "none";
+          document.getElementById("mCashBtn").style.display = "block";
+          document.getElementById("mCashBtn").disabled = mRevealed.length < 1;
+        }
+        renderMinesGrid();
+        const pl = document.getElementById("pvpList");
+        if (!s.pvpRooms.length) {
+          pl.innerHTML = `<div style="text-align:center;color:var(--mut);font-size:13px;padding:10px">لا توجد غرف مفتوحة — أنشئ أول تحدٍّ!</div>`;
+        } else {
+          pl.innerHTML = s.pvpRooms.map(r => {
+            const sym = r.currency === "gram" ? "GRAM" : "PYRO";
+            return `<div class="item"><div><b>${esc(r.creatorName)}</b><div style="font-size:12px;color:#fcd34d">${r.bet} ${sym}</div></div>${r.isMine ? `<button class="btn btn-out btn-sm" onclick="pvpCancel(${r.id})">إلغاء</button>` : `<button class="btn btn-sm" onclick="pvpJoin(${r.id})">تحدّي</button>`}</div>`;
+          }).join("");
+        }
+      } catch(e){ toast(e.message, "error"); }
+    }
+
+    try { tc = new TON_CONNECT_UI.TonConnectUI({ manifestUrl: location.origin + "/tonconnect-manifest.json", buttonRootId: "ton-connect" }); } catch {}
+    loadState();
+  </script>
+</body>
+</html>
