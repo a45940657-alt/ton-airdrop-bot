@@ -35,6 +35,20 @@ const TOKEN_CONTRACT = process.env.JETTON_MASTER_ADDRESS || "EQC3EbQyeUPx0zpS4W_
 const STREAK_REWARDS = [5, 10, 15, 25, 40, 60, 100];
 const REF_MILESTONES: Record<number, number> = { 50: 1500, 100: 3500, 250: 10000, 500: 25000, 1000: 60000 };
 
+// === إعدادات GRAM والألعاب (قابلة للتعديل بسهولة من هنا) ===
+const MIN_GRAM_WITHDRAW = 10;
+const MIN_GRAM_DEPOSIT = 0.1;
+const MIN_GRAM_WITHDRAW_NANO = BigInt(Math.round(MIN_GRAM_WITHDRAW * 1e9));
+const MIN_GRAM_DEPOSIT_NANO = BigInt(Math.round(MIN_GRAM_DEPOSIT * 1e9));
+const HOUSE_EDGE = 0.05; // 5%
+const PVP_FEE_PCT = 5;   // 5% عمولة من مجموع الرهانين
+const MIN_BET_PYRO = BigInt(10);
+const MAX_BET_PYRO = BigInt(10000);
+const MIN_BET_GRAM_NANO = BigInt("100000000");    // 0.1 GRAM
+const MAX_BET_GRAM_NANO = BigInt("50000000000");  // 50 GRAM
+const MAX_PAYOUT_PYRO = BigInt(200000);
+const MAX_PAYOUT_GRAM_NANO = BigInt("250000000000"); // 250 GRAM
+
 const SHOP_PACKS = [
   { id: "p_start", ton: 0.1, nano: "100000000", pyro: 100, tier: "bronze" },
   { id: "p_mini", ton: 0.25, nano: "250000000", pyro: 260, tier: "bronze" },
@@ -90,6 +104,81 @@ function rollMysteryBox(): number {
   if (r < 0.70) return 550 + Math.floor(Math.random() * 251);
   if (r < 0.92) return 801 + Math.floor(Math.random() * 450);
   return 1251 + Math.floor(Math.random() * 750);
+}
+
+// === دوال حساب الألعاب الآمنة ===
+function parseGramToNano(raw: any): bigint | null {
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num <= 0) return null;
+  const nano = Math.round(num * 1e9);
+  if (!Number.isFinite(nano) || nano <= 0) return null;
+  return BigInt(nano);
+}
+
+function nanoToGramNum(raw: string | bigint | number): number {
+  return Number(BigInt(raw || 0)) / 1e9;
+}
+
+function parseBet(currency: string, rawAmount: any): { isGram: boolean; bet: bigint } | null {
+  if (currency === "pyro") {
+    const n = Math.floor(Number(rawAmount));
+    if (!Number.isFinite(n)) return null;
+    const bet = BigInt(n);
+    if (bet < MIN_BET_PYRO || bet > MAX_BET_PYRO) return null;
+    return { isGram: false, bet };
+  }
+  if (currency === "gram") {
+    const bet = parseGramToNano(rawAmount);
+    if (!bet || bet < MIN_BET_GRAM_NANO || bet > MAX_BET_GRAM_NANO) return null;
+    return { isGram: true, bet };
+  }
+  return null;
+}
+
+function calcPayout(bet: bigint, mult: number, isGram: boolean): bigint {
+  const scaled = Math.round(mult * 10000);
+  let payout = (bet * BigInt(scaled)) / BigInt(10000);
+  const cap = isGram ? MAX_PAYOUT_GRAM_NANO : MAX_PAYOUT_PYRO;
+  if (payout > cap) payout = cap;
+  return payout;
+}
+
+function generateCrashPoint(): number {
+  const buf = crypto.randomBytes(4);
+  const u = buf.readUInt32BE(0) / 0x100000000;
+  if (u < HOUSE_EDGE) return 1.0;
+  const raw = (1 - HOUSE_EDGE) / Math.max(1e-9, 1 - u);
+  return Math.min(100, Math.max(1.01, Math.floor(raw * 100) / 100));
+}
+
+function generateMines(minesCount: number): number[] {
+  const set = new Set<number>();
+  while (set.size < minesCount) {
+    set.add(crypto.randomInt(0, 25));
+  }
+  return Array.from(set).sort((a, b) => a - b);
+}
+
+function calcMinesMultiplier(minesCount: number, safePicks: number): number {
+  if (safePicks <= 0) return 1;
+  let prob = 1;
+  for (let i = 0; i < safePicks; i++) {
+    prob *= (25 - minesCount - i) / (25 - i);
+  }
+  if (prob <= 0) return 1;
+  return Math.max(1.01, Math.floor(((1 - HOUSE_EDGE) / prob) * 100) / 100);
+}
+
+function rpsOutcome(a: string, b: string): "draw" | "a" | "b" {
+  if (a === b) return "draw";
+  if ((a === "rock" && b === "scissors") || (a === "paper" && b === "rock") || (a === "scissors" && b === "paper")) {
+    return "a";
+  }
+  return "b";
+}
+
+function isValidRpsMove(m: any): m is "rock" | "paper" | "scissors" {
+  return m === "rock" || m === "paper" || m === "scissors";
 }
 
 const LEVELS = [
@@ -186,6 +275,7 @@ async function ensureExtraSchema() {
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_streak_7_day TEXT");
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_2x_day TEXT");
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS ref_free_bonus_paid INTEGER NOT NULL DEFAULT 0");
+  await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS gram_balance_nano BIGINT NOT NULL DEFAULT 0");
   await execute(`CREATE TABLE IF NOT EXISTS withdrawals (
     id SERIAL PRIMARY KEY,
     telegram_id BIGINT NOT NULL,
@@ -560,8 +650,8 @@ export function createServer() {
       botUsername,
     ] = await Promise.all([
       queryOne<any>("SELECT * FROM users WHERE telegram_id = $1", [uid]),
-      query<{ first_name: string; username: string | null; ton_wallet: string | null; is_verified: number; created_at: any }>(
-        "SELECT first_name, username, ton_wallet, is_verified, created_at FROM users WHERE referrer_id = $1 ORDER BY created_at DESC",
+      query<{ first_name: string; username: string | null; ton_wallet: string | null; is_verified: number; ref_free_bonus_paid: number; created_at: any }>(
+        "SELECT first_name, username, ton_wallet, is_verified, COALESCE(ref_free_bonus_paid, 0) AS ref_free_bonus_paid, created_at FROM users WHERE referrer_id = $1 ORDER BY created_at DESC",
         [uid]
       ),
       query<{ task_id: string; day_key: string }>(
@@ -587,6 +677,7 @@ export function createServer() {
     const walletPyroBalance = await getWalletPyroBalance(user.ton_wallet);
     const hasWallet = (u: { ton_wallet: string | null }) => Boolean(u.ton_wallet && String(u.ton_wallet).trim());
     const activeRefs = refUsers.filter(hasWallet).length;
+    const qualifiedRefs = refUsers.filter((u) => Number(u.ref_free_bonus_paid || 0) === 1).length;
     const verifiedRefs = refUsers.filter((u) => hasWallet(u) && Boolean(u.is_verified)).length;
     const refEarned = refUsers.reduce((sum, u) => {
       const rw = getReferralRewards(u.created_at);
@@ -617,6 +708,7 @@ export function createServer() {
 
     const now = Math.floor(Date.now() / 1000);
     const balance = Number(user.balance || 0);
+    const gramBalanceNano = String(user.gram_balance_nano || 0);
     const levelBalance = balance + walletPyroBalance;
     const cool = config.miningCooldownSeconds;
     const lastMine = Number(user.last_mine_at || 0);
@@ -629,6 +721,9 @@ export function createServer() {
       tokenSymbol: config.tokenSymbol,
       tokenContract: TOKEN_CONTRACT,
       minWithdraw: MIN_WITHDRAW,
+      minGramWithdraw: MIN_GRAM_WITHDRAW,
+      minGramDeposit: MIN_GRAM_DEPOSIT,
+      pvpFeePct: PVP_FEE_PCT,
       verifyTon: "0.05",
       baseReward: config.miningReward,
       miningReward: levelInfo.reward,
@@ -662,6 +757,8 @@ export function createServer() {
         id: Number(user.telegram_id),
         firstName: user.first_name,
         balance,
+        gramBalanceNano,
+        gramBalance: nanoToGramNum(gramBalanceNano),
         spinTickets: Number(user.spin_tickets || 0),
         wheelAdsToday,
         walletPyroBalance,
@@ -674,6 +771,7 @@ export function createServer() {
         withdrawals: withdrawRows.slice(0, 10).map((w) => ({ ...w, created_at: Number(w.created_at) })),
         referrals: refUsers.length,
         activeReferrals: activeRefs,
+        qualifiedReferrals: qualifiedRefs,
         verifiedReferrals: verifiedRefs,
         inactiveReferrals: refUsers.length - activeRefs,
         refEarned,
@@ -681,13 +779,707 @@ export function createServer() {
         adStreak3Claimed: user.ad_streak_3_day === today,
         adStreak7Claimed: user.ad_streak_7_day === today,
         checkin2xClaimed: user.checkin_2x_day === today,
-        network: refUsers.slice(0, 20).map((u) => ({ name: u.first_name, username: u.username, active: hasWallet(u), verified: Boolean(u.is_verified) })),
+        network: refUsers.slice(0, 20).map((u) => ({ name: u.first_name, username: u.username, active: hasWallet(u), verified: Boolean(u.is_verified), qualified: Number(u.ref_free_bonus_paid || 0) === 1 })),
         elapsedSeconds: elapsed,
         minedNow,
         canMine: minedNow >= 1,
         secondsUntilNextMine: Math.max(0, cool - elapsed),
       },
     });
+  }));
+
+  // === إيداع وسحب GRAM (عملة TON الأصلية) ===
+  app.post("/api/gram/deposit/start", wrap(async (req, res) => {
+    const receiver = (process.env.RECEIVER_WALLET || "").trim();
+    if (!receiver) return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
+    const uid = req.telegramUser!.id;
+    const amountNano = parseGramToNano((req.body as { amount?: number })?.amount);
+    if (!amountNano || amountNano < MIN_GRAM_DEPOSIT_NANO) {
+      return res.status(400).json({ error: `الحد الأدنى للإيداع هو ${MIN_GRAM_DEPOSIT} GRAM` });
+    }
+    const now = Math.floor(Date.now() / 1000);
+    const rand = crypto.randomBytes(3).toString("hex");
+    const memo = `gd_${uid}_${now}_${rand}`;
+    const row = await queryOne<{ id: number }>(
+      `INSERT INTO gram_deposits (telegram_id, amount_nano, memo_code, status, created_at)
+       VALUES ($1, $2, $3, 'pending', $4) RETURNING id`,
+      [uid, amountNano.toString(), memo, now]
+    );
+    const payload = beginCell().storeUint(0, 32).storeStringTail(memo).endCell().toBoc().toString("base64");
+    res.json({
+      depositId: Number(row?.id),
+      receiver,
+      amount: amountNano.toString(),
+      amountGram: nanoToGramNum(amountNano),
+      payload,
+      memo,
+    });
+  }));
+
+  app.post("/api/gram/deposit/check", wrap(async (req, res) => {
+    const receiver = (process.env.RECEIVER_WALLET || "").trim();
+    if (!receiver) return res.status(500).json({ error: "RECEIVER_WALLET is not configured on server" });
+    const uid = req.telegramUser!.id;
+    const depositId = Number((req.body as { depositId?: number })?.depositId);
+    const dep = await queryOne<any>(
+      depositId
+        ? "SELECT * FROM gram_deposits WHERE id = $1 AND telegram_id = $2"
+        : "SELECT * FROM gram_deposits WHERE telegram_id = $1 AND status = 'pending' ORDER BY id DESC LIMIT 1",
+      depositId ? [depositId, uid] : [uid]
+    );
+    if (!dep) return res.status(404).json({ error: "Deposit order not found" });
+    if (dep.status === "paid") {
+      const u = await queryOne<{ gram_balance_nano: string }>("SELECT gram_balance_nano FROM users WHERE telegram_id = $1", [uid]);
+      return res.json({ paid: true, already: true, amountGram: nanoToGramNum(dep.amount_nano), gramBalance: nanoToGramNum(u?.gram_balance_nano || 0) });
+    }
+
+    const headers: Record<string, string> = {};
+    if (process.env.TONCENTER_API_KEY) headers["X-API-Key"] = process.env.TONCENTER_API_KEY;
+    const resp = await fetch(`https://toncenter.com/api/v2/getTransactions?address=${encodeURIComponent(receiver)}&limit=35`, { headers });
+    const data = (await resp.json()) as { ok: boolean; result?: any[] };
+    if (!data.ok || !Array.isArray(data.result)) return res.json({ paid: false, pending: true });
+
+    const reqNano = BigInt(dep.amount_nano);
+    for (const tx of data.result) {
+      const valNano = BigInt(tx?.in_msg?.value || 0);
+      const msg = String(tx?.in_msg?.message || "").trim();
+      const txHash = String(tx?.transaction_id?.hash || "");
+      if (valNano >= reqNano && msg === dep.memo_code && txHash) {
+        const client = await pool.connect();
+        let credited = false;
+        let newGramNano = "0";
+        try {
+          await client.query("BEGIN");
+          const used = await client.query("SELECT id FROM gram_deposits WHERE tx_hash = $1", [txHash]);
+          if (used.rowCount && used.rowCount > 0) {
+            await client.query("ROLLBACK");
+            continue;
+          }
+          const upd = await client.query(
+            "UPDATE gram_deposits SET status = 'paid', tx_hash = $1, paid_at = $2 WHERE id = $3 AND status = 'pending'",
+            [txHash, Math.floor(Date.now() / 1000), dep.id]
+          );
+          if (upd.rowCount && upd.rowCount > 0) {
+            const uUpd = await client.query(
+              "UPDATE users SET gram_balance_nano = COALESCE(gram_balance_nano, 0) + $1 WHERE telegram_id = $2 RETURNING gram_balance_nano",
+              [reqNano.toString(), uid]
+            );
+            newGramNano = String(uUpd.rows[0]?.gram_balance_nano || 0);
+            credited = true;
+          }
+          await client.query("COMMIT");
+        } catch (e) {
+          await client.query("ROLLBACK");
+          throw e;
+        } finally {
+          client.release();
+        }
+        if (credited) {
+          const adminId = (process.env.ADMIN_TELEGRAM_ID || "").trim();
+          if (adminId) {
+            sendTgMsg(adminId, `💎 <b>إيداع GRAM جديد!</b>\n👤 ID: <code>${uid}</code>\n💰 المبلغ: <b>${nanoToGramNum(reqNano)} GRAM</b>\n🔖 الكود: <code>${escapeHtml(dep.memo_code)}</code>`);
+          }
+          return res.json({ paid: true, amountGram: nanoToGramNum(reqNano), gramBalance: nanoToGramNum(newGramNano), gramBalanceNano: newGramNano });
+        }
+      }
+    }
+    res.json({ paid: false, pending: true });
+  }));
+
+  app.post("/api/gram/withdraw", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const reqNano = parseGramToNano((req.body as { amount?: number })?.amount);
+    if (!reqNano || reqNano < MIN_GRAM_WITHDRAW_NANO) {
+      return res.status(400).json({ error: `الحد الأدنى لسحب GRAM هو ${MIN_GRAM_WITHDRAW} GRAM` });
+    }
+    await dbReady;
+    const client = await pool.connect();
+    let wdId = 0, wallet = "", userName = "مستخدم", username: string | null = null, newGramNano = "0";
+    try {
+      await client.query("BEGIN");
+      const uRes = await client.query(
+        "SELECT gram_balance_nano, is_verified, is_banned, ton_wallet, first_name, username FROM users WHERE telegram_id = $1 FOR UPDATE",
+        [uid]
+      );
+      const u = uRes.rows[0];
+      if (!u || u.is_banned) { await client.query("ROLLBACK"); return res.status(403).json({ error: "حسابك محظور من السحب" }); }
+      if (!u.is_verified) { await client.query("ROLLBACK"); return res.status(403).json({ error: "سحب GRAM متاح للمحافظ الموثّقة فقط" }); }
+      wallet = String(u.ton_wallet || "").trim();
+      if (!wallet) { await client.query("ROLLBACK"); return res.status(400).json({ error: "يرجى ربط محفظة TON أولاً" }); }
+      let ufAddr: string;
+      try {
+        ufAddr = Address.parse(wallet).toString({ urlSafe: true, bounceable: false });
+      } catch {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "عنوان المحفظة غير صالح" });
+      }
+      const pend = await client.query("SELECT id FROM gram_withdrawals WHERE telegram_id = $1 AND status = 'pending' LIMIT 1", [uid]);
+      if (pend.rowCount && pend.rowCount > 0) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "لديك طلب سحب GRAM قيد المراجعة بالفعل" });
+      }
+      const curNano = BigInt(u.gram_balance_nano || 0);
+      if (reqNano > curNano) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "رصيد GRAM غير كافٍ" });
+      }
+      const upd = await client.query(
+        "UPDATE users SET gram_balance_nano = gram_balance_nano - $1 WHERE telegram_id = $2 RETURNING gram_balance_nano",
+        [reqNano.toString(), uid]
+      );
+      newGramNano = String(upd.rows[0]?.gram_balance_nano || 0);
+      const ins = await client.query(
+        "INSERT INTO gram_withdrawals (telegram_id, amount_nano, wallet, status, created_at) VALUES ($1, $2, $3, 'pending', $4) RETURNING id",
+        [uid, reqNano.toString(), ufAddr, Math.floor(Date.now() / 1000)]
+      );
+      wdId = Number(ins.rows[0].id);
+      wallet = ufAddr;
+      userName = u.first_name || "مستخدم";
+      username = u.username || null;
+      await client.query("COMMIT");
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+
+    const adminId = (process.env.ADMIN_TELEGRAM_ID || "").trim();
+    if (adminId) {
+      const userTag = username ? `@${escapeHtml(username)}` : `ID: ${uid}`;
+      sendTgMsg(
+        adminId,
+        `💎 <b>طلب سحب GRAM جديد #${wdId}</b>\n\n` +
+          `👤 المستخدم: ${escapeHtml(userName)} (${userTag})\n` +
+          `💰 الكمية: <b>${nanoToGramNum(reqNano)} GRAM</b>\n` +
+          `👛 المحفظة:\n<code>${escapeHtml(wallet)}</code>`,
+        {
+          reply_markup: {
+            inline_keyboard: [[
+              { text: "✅ تم دفع GRAM", callback_data: `gw_paid_${wdId}` },
+              { text: "❌ رفض وإرجاع", callback_data: `gw_reject_${wdId}` },
+            ]],
+          },
+        }
+      );
+    }
+    res.json({ requested: true, id: wdId, amountGram: nanoToGramNum(reqNano), gramBalance: nanoToGramNum(newGramNano), gramBalanceNano: newGramNano });
+  }));
+
+  app.get("/api/gram/history", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const [deps, wds] = await Promise.all([
+      query<any>("SELECT id, amount_nano, memo_code, status, created_at FROM gram_deposits WHERE telegram_id = $1 ORDER BY id DESC LIMIT 10", [uid]),
+      query<any>("SELECT id, amount_nano, wallet, status, created_at FROM gram_withdrawals WHERE telegram_id = $1 ORDER BY id DESC LIMIT 10", [uid]),
+    ]);
+    res.json({
+      deposits: deps.map((d) => ({ id: d.id, amountGram: nanoToGramNum(d.amount_nano), memo: d.memo_code, status: d.status, createdAt: Number(d.created_at) })),
+      withdrawals: wds.map((w) => ({ id: w.id, amountGram: nanoToGramNum(w.amount_nano), wallet: w.wallet, status: w.status, createdAt: Number(w.created_at) })),
+    });
+  }));
+
+  // === قسم الألعاب (Rocket + Mines + PvP RPS) ===
+  app.get("/api/games/state", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const [u, activeRounds, rooms, history] = await Promise.all([
+      queryOne<{ balance: number; gram_balance_nano: string }>("SELECT balance, gram_balance_nano FROM users WHERE telegram_id = $1", [uid]),
+      query<any>("SELECT id, game, currency, bet_amount, state_json, created_at FROM game_rounds WHERE telegram_id = $1 AND status = 'active' ORDER BY id DESC", [uid]),
+      query<any>(
+        `SELECT r.id, r.currency, r.bet_amount, r.creator_id, r.created_at, u.first_name AS creator_name, u.username AS creator_username
+         FROM pvp_rooms r
+         LEFT JOIN users u ON u.telegram_id = r.creator_id
+         WHERE r.status = 'open'
+         ORDER BY r.id DESC LIMIT 20`
+      ),
+      query<any>(
+        "SELECT id, game, currency, bet_amount, payout_amount, multiplier, status, created_at FROM game_rounds WHERE telegram_id = $1 AND status <> 'active' ORDER BY id DESC LIMIT 15",
+        [uid]
+      ),
+    ]);
+
+    const minesActiveRaw = activeRounds.find((r) => r.game === "mines");
+    let minesActive: any = null;
+    if (minesActiveRaw) {
+      const st = JSON.parse(minesActiveRaw.state_json || "{}");
+      const revealed: number[] = Array.isArray(st.revealed) ? st.revealed : [];
+      const minesCount = Number(st.minesCount || 3);
+      const mult = calcMinesMultiplier(minesCount, revealed.length);
+      minesActive = {
+        roundId: minesActiveRaw.id,
+        currency: minesActiveRaw.currency,
+        bet: minesActiveRaw.currency === "gram" ? nanoToGramNum(minesActiveRaw.bet_amount) : Number(minesActiveRaw.bet_amount),
+        minesCount,
+        revealed,
+        multiplier: revealed.length > 0 ? mult : 1,
+      };
+    }
+
+    const rocketActiveRaw = activeRounds.find((r) => r.game === "rocket");
+    const rocketActive = rocketActiveRaw
+      ? {
+          roundId: rocketActiveRaw.id,
+          currency: rocketActiveRaw.currency,
+          bet: rocketActiveRaw.currency === "gram" ? nanoToGramNum(rocketActiveRaw.bet_amount) : Number(rocketActiveRaw.bet_amount),
+          createdAt: Number(rocketActiveRaw.created_at),
+        }
+      : null;
+
+    res.json({
+      pyroBalance: Number(u?.balance || 0),
+      gramBalance: nanoToGramNum(u?.gram_balance_nano || 0),
+      limits: {
+        minPyro: Number(MIN_BET_PYRO),
+        maxPyro: Number(MAX_BET_PYRO),
+        minGram: nanoToGramNum(MIN_BET_GRAM_NANO),
+        maxGram: nanoToGramNum(MAX_BET_GRAM_NANO),
+        pvpFeePct: PVP_FEE_PCT,
+      },
+      minesActive,
+      rocketActive,
+      pvpRooms: rooms.map((r) => ({
+        id: r.id,
+        currency: r.currency,
+        bet: r.currency === "gram" ? nanoToGramNum(r.bet_amount) : Number(r.bet_amount),
+        creatorId: Number(r.creator_id),
+        creatorName: r.creator_name || "لاعب",
+        isMine: Number(r.creator_id) === uid,
+        createdAt: Number(r.created_at),
+      })),
+      history: history.map((h) => ({
+        id: h.id,
+        game: h.game,
+        currency: h.currency,
+        bet: h.currency === "gram" ? nanoToGramNum(h.bet_amount) : Number(h.bet_amount),
+        payout: h.currency === "gram" ? nanoToGramNum(h.payout_amount) : Number(h.payout_amount),
+        multiplier: Number(h.multiplier || 0),
+        status: h.status,
+        createdAt: Number(h.created_at),
+      })),
+    });
+  }));
+
+  // 1) الصاروخ (Solo Crash)
+  app.post("/api/games/rocket/start", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const { currency, amount } = req.body as { currency?: string; amount?: number };
+    const parsed = parseBet(String(currency || ""), amount);
+    if (!parsed) return res.status(400).json({ error: "قيمة الرهان أو العملة غير صالحة" });
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const ban = await client.query("SELECT COALESCE(is_banned, 0) AS b FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
+      if (ban.rows[0]?.b) { await client.query("ROLLBACK"); return res.status(403).json({ error: "حسابك محظور" }); }
+
+      const active = await client.query("SELECT id FROM game_rounds WHERE telegram_id = $1 AND game = 'rocket' AND status = 'active' LIMIT 1", [uid]);
+      if (active.rowCount && active.rowCount > 0) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "لديك جولة صاروخ نشطة بالفعل" });
+      }
+
+      const col = parsed.isGram ? "gram_balance_nano" : "balance";
+      const deb = await client.query(
+        `UPDATE users SET ${col} = ${col} - $1 WHERE telegram_id = $2 AND ${col} >= $1 RETURNING balance, gram_balance_nano`,
+        [parsed.bet.toString(), uid]
+      );
+      if (!deb.rowCount) { await client.query("ROLLBACK"); return res.status(400).json({ error: "الرصيد غير كافٍ" }); }
+
+      const crashPoint = generateCrashPoint();
+      const ins = await client.query(
+        `INSERT INTO game_rounds (telegram_id, game, currency, bet_amount, status, state_json, created_at)
+         VALUES ($1, 'rocket', $2, $3, 'active', $4, $5) RETURNING id`,
+        [uid, parsed.isGram ? "gram" : "pyro", parsed.bet.toString(), JSON.stringify({ crashPoint }), Math.floor(Date.now() / 1000)]
+      );
+      await client.query("COMMIT");
+      res.json({
+        roundId: Number(ins.rows[0].id),
+        pyroBalance: Number(deb.rows[0].balance || 0),
+        gramBalance: nanoToGramNum(deb.rows[0].gram_balance_nano || 0),
+      });
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  }));
+
+  app.post("/api/games/rocket/cashout", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const roundId = Number((req.body as { roundId?: number })?.roundId);
+    const targetMultRaw = Number((req.body as { targetMult?: number })?.targetMult);
+    if (!Number.isFinite(roundId) || !Number.isFinite(targetMultRaw) || targetMultRaw < 1.01 || targetMultRaw > 100) {
+      return res.status(400).json({ error: "معامل السحب غير صالح" });
+    }
+    const targetMult = Math.floor(targetMultRaw * 100) / 100;
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const rRes = await client.query(
+        "SELECT * FROM game_rounds WHERE id = $1 AND telegram_id = $2 AND game = 'rocket' AND status = 'active' FOR UPDATE",
+        [roundId, uid]
+      );
+      const r = rRes.rows[0];
+      if (!r) { await client.query("ROLLBACK"); return res.status(404).json({ error: "لا توجد جولة نشطة" }); }
+
+      const isGram = r.currency === "gram";
+      const bet = BigInt(r.bet_amount);
+      const st = JSON.parse(r.state_json || "{}");
+      const crashPoint = Number(st.crashPoint || 1);
+      const now = Math.floor(Date.now() / 1000);
+
+      let won = false;
+      let payout = BigInt(0);
+      if (targetMult <= crashPoint) {
+        won = true;
+        payout = calcPayout(bet, targetMult, isGram);
+        const col = isGram ? "gram_balance_nano" : "balance";
+        await client.query(`UPDATE users SET ${col} = ${col} + $1 WHERE telegram_id = $2`, [payout.toString(), uid]);
+      }
+
+      await client.query(
+        "UPDATE game_rounds SET status = $1, payout_amount = $2, multiplier = $3, finished_at = $4 WHERE id = $5",
+        [won ? "won" : "lost", payout.toString(), won ? targetMult : crashPoint, now, roundId]
+      );
+      const uRes = await client.query("SELECT balance, gram_balance_nano FROM users WHERE telegram_id = $1", [uid]);
+      await client.query("COMMIT");
+
+      res.json({
+        won,
+        crashPoint,
+        cashoutMult: targetMult,
+        payout: isGram ? nanoToGramNum(payout) : Number(payout),
+        pyroBalance: Number(uRes.rows[0]?.balance || 0),
+        gramBalance: nanoToGramNum(uRes.rows[0]?.gram_balance_nano || 0),
+      });
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  }));
+
+  // 2) الألغام (Mines 5x5)
+  app.post("/api/games/mines/start", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const { currency, amount, minesCount } = req.body as { currency?: string; amount?: number; minesCount?: number };
+    const parsed = parseBet(String(currency || ""), amount);
+    const mCount = Math.floor(Number(minesCount));
+    if (!parsed) return res.status(400).json({ error: "قيمة الرهان أو العملة غير صالحة" });
+    if (!Number.isInteger(mCount) || mCount < 1 || mCount > 15) {
+      return res.status(400).json({ error: "عدد الألغام يجب أن يكون بين 1 و 15" });
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const ban = await client.query("SELECT COALESCE(is_banned, 0) AS b FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
+      if (ban.rows[0]?.b) { await client.query("ROLLBACK"); return res.status(403).json({ error: "حسابك محظور" }); }
+
+      const active = await client.query("SELECT id FROM game_rounds WHERE telegram_id = $1 AND game = 'mines' AND status = 'active' LIMIT 1", [uid]);
+      if (active.rowCount && active.rowCount > 0) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "لديك جولة ألغام نشطة بالفعل" });
+      }
+
+      const col = parsed.isGram ? "gram_balance_nano" : "balance";
+      const deb = await client.query(
+        `UPDATE users SET ${col} = ${col} - $1 WHERE telegram_id = $2 AND ${col} >= $1 RETURNING balance, gram_balance_nano`,
+        [parsed.bet.toString(), uid]
+      );
+      if (!deb.rowCount) { await client.query("ROLLBACK"); return res.status(400).json({ error: "الرصيد غير كافٍ" }); }
+
+      const mines = generateMines(mCount);
+      const ins = await client.query(
+        `INSERT INTO game_rounds (telegram_id, game, currency, bet_amount, status, state_json, created_at)
+         VALUES ($1, 'mines', $2, $3, 'active', $4, $5) RETURNING id`,
+        [uid, parsed.isGram ? "gram" : "pyro", parsed.bet.toString(), JSON.stringify({ minesCount: mCount, mines, revealed: [] }), Math.floor(Date.now() / 1000)]
+      );
+      await client.query("COMMIT");
+      res.json({
+        roundId: Number(ins.rows[0].id),
+        minesCount: mCount,
+        revealed: [],
+        multiplier: 1,
+        pyroBalance: Number(deb.rows[0].balance || 0),
+        gramBalance: nanoToGramNum(deb.rows[0].gram_balance_nano || 0),
+      });
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  }));
+
+  app.post("/api/games/mines/pick", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const roundId = Number((req.body as { roundId?: number })?.roundId);
+    const index = Math.floor(Number((req.body as { index?: number })?.index));
+    if (!Number.isInteger(index) || index < 0 || index > 24) {
+      return res.status(400).json({ error: "خانة غير صالحة" });
+    }
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const rRes = await client.query(
+        "SELECT * FROM game_rounds WHERE id = $1 AND telegram_id = $2 AND game = 'mines' AND status = 'active' FOR UPDATE",
+        [roundId, uid]
+      );
+      const r = rRes.rows[0];
+      if (!r) { await client.query("ROLLBACK"); return res.status(404).json({ error: "لا توجد جولة نشطة" }); }
+
+      const isGram = r.currency === "gram";
+      const bet = BigInt(r.bet_amount);
+      const st = JSON.parse(r.state_json || "{}");
+      const mines: number[] = Array.isArray(st.mines) ? st.mines : [];
+      const revealed: number[] = Array.isArray(st.revealed) ? st.revealed : [];
+      const minesCount = Number(st.minesCount || mines.length || 3);
+
+      if (revealed.includes(index)) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "تم فتح هذه الخانة مسبقاً" });
+      }
+
+      const now = Math.floor(Date.now() / 1000);
+      if (mines.includes(index)) {
+        await client.query(
+          "UPDATE game_rounds SET status = 'lost', payout_amount = 0, multiplier = 0, finished_at = $1 WHERE id = $2",
+          [now, roundId]
+        );
+        const uRes = await client.query("SELECT balance, gram_balance_nano FROM users WHERE telegram_id = $1", [uid]);
+        await client.query("COMMIT");
+        return res.json({
+          hitMine: true,
+          status: "lost",
+          index,
+          mines,
+          revealed,
+          pyroBalance: Number(uRes.rows[0]?.balance || 0),
+          gramBalance: nanoToGramNum(uRes.rows[0]?.gram_balance_nano || 0),
+        });
+      }
+
+      revealed.push(index);
+      const mult = calcMinesMultiplier(minesCount, revealed.length);
+      const potential = calcPayout(bet, mult, isGram);
+      const allSafeOpened = revealed.length >= 25 - minesCount;
+
+      if (allSafeOpened) {
+        const col = isGram ? "gram_balance_nano" : "balance";
+        await client.query(`UPDATE users SET ${col} = ${col} + $1 WHERE telegram_id = $2`, [potential.toString(), uid]);
+        await client.query(
+          "UPDATE game_rounds SET status = 'won', payout_amount = $1, multiplier = $2, state_json = $3, finished_at = $4 WHERE id = $5",
+          [potential.toString(), mult, JSON.stringify({ minesCount, mines, revealed }), now, roundId]
+        );
+        const uRes = await client.query("SELECT balance, gram_balance_nano FROM users WHERE telegram_id = $1", [uid]);
+        await client.query("COMMIT");
+        return res.json({
+          hitMine: false,
+          status: "won",
+          index,
+          mines,
+          revealed,
+          multiplier: mult,
+          payout: isGram ? nanoToGramNum(potential) : Number(potential),
+          pyroBalance: Number(uRes.rows[0]?.balance || 0),
+          gramBalance: nanoToGramNum(uRes.rows[0]?.gram_balance_nano || 0),
+        });
+      }
+
+      await client.query("UPDATE game_rounds SET state_json = $1 WHERE id = $2", [JSON.stringify({ minesCount, mines, revealed }), roundId]);
+      await client.query("COMMIT");
+      res.json({
+        hitMine: false,
+        status: "active",
+        index,
+        revealed,
+        multiplier: mult,
+        potentialPayout: isGram ? nanoToGramNum(potential) : Number(potential),
+      });
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  }));
+
+  app.post("/api/games/mines/cashout", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const roundId = Number((req.body as { roundId?: number })?.roundId);
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const rRes = await client.query(
+        "SELECT * FROM game_rounds WHERE id = $1 AND telegram_id = $2 AND game = 'mines' AND status = 'active' FOR UPDATE",
+        [roundId, uid]
+      );
+      const r = rRes.rows[0];
+      if (!r) { await client.query("ROLLBACK"); return res.status(404).json({ error: "لا توجد جولة نشطة" }); }
+
+      const st = JSON.parse(r.state_json || "{}");
+      const revealed: number[] = Array.isArray(st.revealed) ? st.revealed : [];
+      const mines: number[] = Array.isArray(st.mines) ? st.mines : [];
+      const minesCount = Number(st.minesCount || mines.length || 3);
+      if (revealed.length < 1) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "افتح خانة واحدة على الأقل قبل السحب" });
+      }
+
+      const isGram = r.currency === "gram";
+      const bet = BigInt(r.bet_amount);
+      const mult = calcMinesMultiplier(minesCount, revealed.length);
+      const payout = calcPayout(bet, mult, isGram);
+      const col = isGram ? "gram_balance_nano" : "balance";
+
+      await client.query(`UPDATE users SET ${col} = ${col} + $1 WHERE telegram_id = $2`, [payout.toString(), uid]);
+      await client.query(
+        "UPDATE game_rounds SET status = 'won', payout_amount = $1, multiplier = $2, finished_at = $3 WHERE id = $4",
+        [payout.toString(), mult, Math.floor(Date.now() / 1000), roundId]
+      );
+      const uRes = await client.query("SELECT balance, gram_balance_nano FROM users WHERE telegram_id = $1", [uid]);
+      await client.query("COMMIT");
+
+      res.json({
+        status: "won",
+        mines,
+        revealed,
+        multiplier: mult,
+        payout: isGram ? nanoToGramNum(payout) : Number(payout),
+        pyroBalance: Number(uRes.rows[0]?.balance || 0),
+        gramBalance: nanoToGramNum(uRes.rows[0]?.gram_balance_nano || 0),
+      });
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  }));
+
+  // 3) حجر ورقة مقص PvP (1v1 — عمولة 5%)
+  app.post("/api/games/pvp/create", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const { currency, amount, move } = req.body as { currency?: string; amount?: number; move?: string };
+    const parsed = parseBet(String(currency || ""), amount);
+    if (!parsed) return res.status(400).json({ error: "قيمة الرهان أو العملة غير صالحة" });
+    if (!isValidRpsMove(move)) return res.status(400).json({ error: "اختر حجر أو ورقة أو مقص" });
+
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const ban = await client.query("SELECT COALESCE(is_banned, 0) AS b FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
+      if (ban.rows[0]?.b) { await client.query("ROLLBACK"); return res.status(403).json({ error: "حسابك محظور" }); }
+
+      const col = parsed.isGram ? "gram_balance_nano" : "balance";
+      const deb = await client.query(
+        `UPDATE users SET ${col} = ${col} - $1 WHERE telegram_id = $2 AND ${col} >= $1 RETURNING balance, gram_balance_nano`,
+        [parsed.bet.toString(), uid]
+      );
+      if (!deb.rowCount) { await client.query("ROLLBACK"); return res.status(400).json({ error: "الرصيد غير كافٍ" }); }
+
+      const ins = await client.query(
+        `INSERT INTO pvp_rooms (game, currency, bet_amount, creator_id, creator_move, status, created_at)
+         VALUES ('rps', $1, $2, $3, $4, 'open', $5) RETURNING id`,
+        [parsed.isGram ? "gram" : "pyro", parsed.bet.toString(), uid, move, Math.floor(Date.now() / 1000)]
+      );
+      await client.query("COMMIT");
+      res.json({
+        roomId: Number(ins.rows[0].id),
+        pyroBalance: Number(deb.rows[0].balance || 0),
+        gramBalance: nanoToGramNum(deb.rows[0].gram_balance_nano || 0),
+      });
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  }));
+
+  app.post("/api/games/pvp/cancel", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const roomId = Number((req.body as { roomId?: number })?.roomId);
+    const client = await pool.connect();
+    try {
+      await client.query("BEGIN");
+      const rRes = await client.query(
+        "UPDATE pvp_rooms SET status = 'cancelled', finished_at = $1 WHERE id = $2 AND creator_id = $3 AND status = 'open' RETURNING currency, bet_amount",
+        [Math.floor(Date.now() / 1000), roomId, uid]
+      );
+      if (!rRes.rowCount) { await client.query("ROLLBACK"); return res.status(404).json({ error: "الغرفة غير متاحة للإلغاء" }); }
+      const r = rRes.rows[0];
+      const col = r.currency === "gram" ? "gram_balance_nano" : "balance";
+      const upd = await client.query(
+        `UPDATE users SET ${col} = ${col} + $1 WHERE telegram_id = $2 RETURNING balance, gram_balance_nano`,
+        [String(r.bet_amount), uid]
+      );
+      await client.query("COMMIT");
+      res.json({
+        cancelled: true,
+        pyroBalance: Number(upd.rows[0]?.balance || 0),
+        gramBalance: nanoToGramNum(upd.rows[0]?.gram_balance_nano || 0),
+      });
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
+  }));
+
+  app.post("/api/games/pvp/join", wrap(async (req, res) => {
+    const uid = req.telegramUser!.id;
+    const { roomId, move } = req.body as { roomId?: number; move?: string };
+    if (!isValidRpsMove(move)) return res.status(400).json({ error: "اختر حجر أو ورقة أو مقص" });
+
+    const client = await pool.connect();
+    let notifyCreatorId = 0, notifyText = "";
+    try {
+      await client.query("BEGIN");
+      const ban = await client.query("SELECT COALESCE(is_banned, 0) AS b FROM users WHERE telegram_id = $1 FOR UPDATE", [uid]);
+      if (ban.rows[0]?.b) { await client.query("ROLLBACK"); return res.status(403).json({ error: "حسابك محظور" }); }
+
+      const roomRes = await client.query("SELECT * FROM pvp_rooms WHERE id = $1 AND status = 'open' FOR UPDATE", [Number(roomId)]);
+      const room = roomRes.rows[0];
+      if (!room) { await client.query("ROLLBACK"); return res.status(404).json({ error: "الغرفة لم تعد متاحة" }); }
+      if (Number(room.creator_id) === uid) {
+        await client.query("ROLLBACK");
+        return res.status(400).json({ error: "لا يمكنك اللعب ضد نفسك" });
+      }
+
+      const isGram = room.currency === "gram";
+      const bet = BigInt(room.bet_amount);
+      const col = isGram ? "gram_balance_nano" : "balance";
+      const deb = await client.query(
+        `UPDATE users SET ${col} = ${col} - $1 WHERE telegram_id = $2 AND ${col} >= $1`,
+        [bet.toString(), uid]
+      );
+      if (!deb.rowCount) { await client.query("ROLLBACK"); return res.status(400).json({ error: "الرصيد غير كافٍ" }); }
+
+      const creatorId = Number(room.creator_id);
+      const creatorMove = String(room.creator_move);
+      const outcome = rpsOutcome(creatorMove, move);
+      const now = Math.floor(Date.now() / 1000);
+      let winnerId: number | null = null;
+      let fee = BigInt(0);
+      let payout = BigInt(0);
+
+      if (outcome === "draw") {
+        await client.query(`UPDATE users SET ${col} = ${col} + $1 WHERE telegram_id = $2`, [bet.toString(), creatorId]);
+        await client.query(`UPDATE users SET ${col} = ${col} + $1 WHERE telegram_id = $2`, [bet.toString(), uid]);
+        await client.query(
+          "INSERT INTO game_rounds (telegram_id, game, currency, bet_amount, payout_amount, fee_amount, multiplier, status, created_at, finished_at) VALUES ($1,'rps',$2,$3,$3,0,1,'draw',$4,$4), ($5,'rps',$2,$3,$3,0,1,'draw',$4,$4)",
+          [creatorId, room.currency, bet.toString(), now, uid]
+        );
+      } else {
+        winnerId = outcome === "a" ? creatorId : uid;
+        const loserId = outcome === "a" ? uid : creatorId;
+        const pot = bet * BigInt(2);
+        fee = (pot * BigInt(PVP_FEE_PCT)) / BigInt(100);
+        payout = pot - fee;
+        await client.query(`UPDATE users SET ${col} = ${col} + $1 WHERE telegram_id = $2`, [payout.toString(), winnerId]);
+        await client.query(
+          "INSERT INTO game_rounds (telegram_id, game, currency, bet_amount, payout_amount, fee_amount, multiplier, status, created_at, finished_at) VALUES ($1,'rps',$2,$3,$4,$5,1.9,'won',$6,$6), ($7,'rps',$2,$3,0,0,0,'lost',$6,$6)",
+          [winnerId, room.currency, bet.toString(), payout.toString(), fee.toString(), now, loserId]
+        );
+      }
+
+      await client.query(
+        "UPDATE pvp_rooms SET opponent_id = $1, opponent_move = $2, winner_id = $3, fee_amount = $4, status = 'finished', finished_at = $5 WHERE id = $6",
+        [uid, move, winnerId, fee.toString(), now, room.id]
+      );
+      const uRes = await client.query("SELECT balance, gram_balance_nano FROM users WHERE telegram_id = $1", [uid]);
+      await client.query("COMMIT");
+
+      const sym = isGram ? "GRAM" : config.tokenSymbol;
+      const moveIcon = (m: string) => (m === "rock" ? "🪨" : m === "paper" ? "📄" : "✂️");
+      notifyCreatorId = creatorId;
+      if (outcome === "draw") {
+        notifyText = `🤝 <b>تعادل في تحدي حجر ورقة مقص #${room.id}</b>\nاختيارك ${moveIcon(creatorMove)} مقابل ${moveIcon(move)} — تمت إعادة رهانك (${isGram ? nanoToGramNum(bet) : bet.toString()} ${sym}).`;
+      } else if (outcome === "a") {
+        notifyText = `🏆 <b>فزت في تحدي حجر ورقة مقص #${room.id}!</b>\nاختيارك ${moveIcon(creatorMove)} هزم ${moveIcon(move)}.\n💰 الربح الصافي: <b>${isGram ? nanoToGramNum(payout) : payout.toString()} ${sym}</b>`;
+      } else {
+        notifyText = `😔 <b>خسرت في تحدي حجر ورقة مقص #${room.id}</b>\nاختيارك ${moveIcon(creatorMove)} مقابل ${moveIcon(move)}.`;
+      }
+      if (notifyCreatorId) sendTgMsg(notifyCreatorId, notifyText);
+
+      res.json({
+        roomId: Number(room.id),
+        result: outcome === "draw" ? "draw" : winnerId === uid ? "win" : "lose",
+        yourMove: move,
+        opponentMove: creatorMove,
+        payout: outcome === "draw" ? (isGram ? nanoToGramNum(bet) : Number(bet)) : winnerId === uid ? (isGram ? nanoToGramNum(payout) : Number(payout)) : 0,
+        fee: isGram ? nanoToGramNum(fee) : Number(fee),
+        pyroBalance: Number(uRes.rows[0]?.balance || 0),
+        gramBalance: nanoToGramNum(uRes.rows[0]?.gram_balance_nano || 0),
+      });
+    } catch (e) { await client.query("ROLLBACK"); throw e; } finally { client.release(); }
   }));
 
   app.post("/api/promo/check", wrap(async (req, res) => {
@@ -1234,16 +2026,19 @@ export function createServer() {
     });
   }));
 
+  // إغلاق ثغرة الـ Milestones: تُحسب فقط الإحالات التي أكملت أول تعدين + القناة + المجموعة
   app.post("/api/referrals/milestone/:target", wrap(async (req, res) => {
     const uid = req.telegramUser!.id;
     const target = Number(req.params.target);
     const reward = REF_MILESTONES[target];
     if (!reward) return res.status(404).json({ error: "Milestone not found" });
-    const activeRow = await queryOne<{ total: number }>(
-      "SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1 AND ton_wallet IS NOT NULL AND ton_wallet <> ''",
+    const qualifiedRow = await queryOne<{ total: number }>(
+      "SELECT COUNT(*)::int AS total FROM users WHERE referrer_id = $1 AND COALESCE(ref_free_bonus_paid, 0) = 1",
       [uid]
     );
-    if ((activeRow?.total ?? 0) < target) return res.status(400).json({ error: "Not enough active referrals yet" });
+    if ((qualifiedRow?.total ?? 0) < target) {
+      return res.status(400).json({ error: "يجب أن يكمل المدعوون أول تعدين ومهمتي القناة والمجموعة" });
+    }
     const taskId = `ref_m_${target}`;
 
     await dbReady;
