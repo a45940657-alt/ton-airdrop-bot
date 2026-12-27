@@ -29,6 +29,7 @@ async function init() {
       username TEXT,
       first_name TEXT NOT NULL DEFAULT 'مستخدم',
       balance INTEGER NOT NULL DEFAULT 0,
+      gram_balance_nano BIGINT NOT NULL DEFAULT 0,
       last_mine_at BIGINT NOT NULL DEFAULT 0,
       referrer_id BIGINT,
       ton_wallet TEXT,
@@ -50,6 +51,7 @@ async function init() {
     ALTER TABLE users ADD COLUMN IF NOT EXISTS ad_streak_7_day TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_2x_day TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS ref_free_bonus_paid INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE users ADD COLUMN IF NOT EXISTS gram_balance_nano BIGINT NOT NULL DEFAULT 0;
 
     CREATE TABLE IF NOT EXISTS tasks (
       id TEXT PRIMARY KEY,
@@ -104,10 +106,66 @@ async function init() {
       added_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT
     );
 
+    CREATE TABLE IF NOT EXISTS gram_deposits (
+      id SERIAL PRIMARY KEY,
+      telegram_id BIGINT NOT NULL,
+      amount_nano BIGINT NOT NULL,
+      memo_code TEXT NOT NULL UNIQUE,
+      status TEXT NOT NULL DEFAULT 'pending',
+      tx_hash TEXT UNIQUE,
+      created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+      paid_at BIGINT
+    );
+    CREATE TABLE IF NOT EXISTS gram_withdrawals (
+      id SERIAL PRIMARY KEY,
+      telegram_id BIGINT NOT NULL,
+      amount_nano BIGINT NOT NULL,
+      wallet TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending',
+      tx_hash TEXT,
+      created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+      processed_at BIGINT
+    );
+    CREATE TABLE IF NOT EXISTS game_rounds (
+      id SERIAL PRIMARY KEY,
+      telegram_id BIGINT NOT NULL,
+      game TEXT NOT NULL,
+      currency TEXT NOT NULL,
+      bet_amount BIGINT NOT NULL,
+      payout_amount BIGINT NOT NULL DEFAULT 0,
+      fee_amount BIGINT NOT NULL DEFAULT 0,
+      multiplier NUMERIC(12, 4) NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'active',
+      state_json TEXT,
+      created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+      finished_at BIGINT
+    );
+    CREATE TABLE IF NOT EXISTS pvp_rooms (
+      id SERIAL PRIMARY KEY,
+      game TEXT NOT NULL DEFAULT 'rps',
+      currency TEXT NOT NULL,
+      bet_amount BIGINT NOT NULL,
+      creator_id BIGINT NOT NULL,
+      creator_move TEXT NOT NULL,
+      opponent_id BIGINT,
+      opponent_move TEXT,
+      winner_id BIGINT,
+      fee_amount BIGINT NOT NULL DEFAULT 0,
+      status TEXT NOT NULL DEFAULT 'open',
+      created_at BIGINT NOT NULL DEFAULT EXTRACT(EPOCH FROM NOW())::BIGINT,
+      finished_at BIGINT
+    );
+
     CREATE INDEX IF NOT EXISTS idx_promo_redemptions_code ON promo_redemptions(code);
     CREATE INDEX IF NOT EXISTS idx_promo_codes_active ON promo_codes(is_active, expires_at);
     CREATE INDEX IF NOT EXISTS idx_users_banned ON users(is_banned) WHERE is_banned = 1;
     CREATE INDEX IF NOT EXISTS idx_users_referrer_id ON users(referrer_id) WHERE referrer_id IS NOT NULL;
+    CREATE INDEX IF NOT EXISTS idx_gram_deposits_user ON gram_deposits(telegram_id);
+    CREATE INDEX IF NOT EXISTS idx_gram_deposits_status ON gram_deposits(status);
+    CREATE INDEX IF NOT EXISTS idx_gram_withdrawals_status ON gram_withdrawals(status);
+    CREATE INDEX IF NOT EXISTS idx_game_rounds_user_active ON game_rounds(telegram_id, game, status);
+    CREATE INDEX IF NOT EXISTS idx_game_rounds_stats ON game_rounds(game, currency, status);
+    CREATE INDEX IF NOT EXISTS idx_pvp_rooms_status ON pvp_rooms(status);
   `);
 
   // فك ارتباط المحافظ المكررة تلقائياً (يبقي الموثّق أولاً أو الأقدم)
@@ -209,6 +267,92 @@ export async function tryAwardFreeReferralBonus(telegramId: string | number): Pr
     [REF_FREE_BONUS, String(u.referrer_id)]
   );
   return true;
+}
+
+export async function getGameFinanceReport() {
+  await dbReady;
+
+  const [liabRes, depRes, wdRes, statsRes] = await Promise.all([
+    pool.query(`
+      SELECT
+        COALESCE(SUM(gram_balance_nano), 0)::bigint AS user_balances_nano,
+        COUNT(*) FILTER (WHERE gram_balance_nano > 0)::int AS holders_count
+      FROM users
+    `),
+    pool.query(`
+      SELECT
+        COALESCE(SUM(amount_nano) FILTER (WHERE status = 'paid'), 0)::bigint AS paid_deposits_nano,
+        COUNT(*) FILTER (WHERE status = 'paid')::int AS paid_deposits_count
+      FROM gram_deposits
+    `),
+    pool.query(`
+      SELECT
+        COALESCE(SUM(amount_nano) FILTER (WHERE status = 'pending'), 0)::bigint AS pending_wd_nano,
+        COUNT(*) FILTER (WHERE status = 'pending')::int AS pending_wd_count,
+        COALESCE(SUM(amount_nano) FILTER (WHERE status = 'paid'), 0)::bigint AS paid_wd_nano,
+        COUNT(*) FILTER (WHERE status = 'paid')::int AS paid_wd_count
+      FROM gram_withdrawals
+    `),
+    pool.query(`
+      SELECT
+        game,
+        currency,
+        COUNT(*)::int AS rounds,
+        COALESCE(SUM(bet_amount), 0)::bigint AS total_bet,
+        COALESCE(SUM(payout_amount), 0)::bigint AS total_payout,
+        COALESCE(SUM(fee_amount), 0)::bigint AS total_fee
+      FROM game_rounds
+      WHERE status IN ('won', 'lost', 'draw')
+      GROUP BY game, currency
+      ORDER BY currency, game
+    `),
+  ]);
+
+  const userBalancesNano = BigInt(liabRes.rows[0]?.user_balances_nano || 0);
+  const holdersCount = Number(liabRes.rows[0]?.holders_count || 0);
+  const paidDepositsNano = BigInt(depRes.rows[0]?.paid_deposits_nano || 0);
+  const paidDepositsCount = Number(depRes.rows[0]?.paid_deposits_count || 0);
+  const pendingWdNano = BigInt(wdRes.rows[0]?.pending_wd_nano || 0);
+  const pendingWdCount = Number(wdRes.rows[0]?.pending_wd_count || 0);
+  const paidWdNano = BigInt(wdRes.rows[0]?.paid_wd_nano || 0);
+  const paidWdCount = Number(wdRes.rows[0]?.paid_wd_count || 0);
+
+  const totalLiabilitiesNano = userBalancesNano + pendingWdNano;
+  const walletLedgerNano = paidDepositsNano - paidWdNano;
+  const safeNetProfitNano = walletLedgerNano - totalLiabilitiesNano;
+
+  const breakdown = statsRes.rows.map((r: any) => {
+    const bet = BigInt(r.total_bet || 0);
+    const payout = BigInt(r.total_payout || 0);
+    const fee = BigInt(r.total_fee || 0);
+    const houseProfit = r.game === "rps" ? fee : bet - payout;
+    const profitPct = bet > 0n ? Number((houseProfit * 10000n) / bet) / 100 : 0;
+    return {
+      game: String(r.game),
+      currency: String(r.currency),
+      rounds: Number(r.rounds || 0),
+      totalBet: bet.toString(),
+      totalPayout: payout.toString(),
+      totalFee: fee.toString(),
+      houseProfit: houseProfit.toString(),
+      profitPct,
+    };
+  });
+
+  return {
+    userBalancesNano: userBalancesNano.toString(),
+    holdersCount,
+    paidDepositsNano: paidDepositsNano.toString(),
+    paidDepositsCount,
+    pendingWdNano: pendingWdNano.toString(),
+    pendingWdCount,
+    paidWdNano: paidWdNano.toString(),
+    paidWdCount,
+    totalLiabilitiesNano: totalLiabilitiesNano.toString(),
+    walletLedgerNano: walletLedgerNano.toString(),
+    safeNetProfitNano: safeNetProfitNano.toString(),
+    breakdown,
+  };
 }
 
 export async function getUserRiskReport(telegramId: string | number) {
