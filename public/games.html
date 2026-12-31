@@ -18,8 +18,8 @@
     .bals{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
     .bal-pill{background:#16070a;border:1px solid var(--bd);border-radius:999px;padding:5px 11px;font-size:12px;font-weight:900;color:#fcd34d;direction:ltr}
     .bal-pill.g{color:#38bdf8;border-color:rgba(56,189,248,.45)}
-    .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
-    .tab{background:#16070a;border:1px solid var(--bd);color:var(--mut);border-radius:14px;padding:10px 4px;font-size:12px;font-weight:800;cursor:pointer;text-align:center}
+    .tabs{display:grid;grid-template-columns:repeat(5,1fr);gap:5px;margin-bottom:12px}
+    .tab{background:#16070a;border:1px solid var(--bd);color:var(--mut);border-radius:12px;padding:9px 2px;font-size:11px;font-weight:800;cursor:pointer;text-align:center;line-height:1.25}
     .tab.active{background:linear-gradient(135deg,#b91c1c,#f59e0b);color:#fff;border-color:#fde047}
     .card{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:14px;margin-bottom:12px}
     .sec{display:none}.sec.active{display:block}
@@ -42,8 +42,18 @@
     .tile.safe{background:rgba(16,185,129,.22);border-color:var(--ok)}
     .tile.boom{background:rgba(244,63,94,.28);border-color:var(--err)}
     .moves{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:10px}
-    .mv{padding:12px 6px;border-radius:14px;border:1px solid var(--bd);background:#110508;color:#fff;font-size:13px;font-weight:800;cursor:pointer;text-align:center}
+    .mv{padding:11px 6px;border-radius:14px;border:1px solid var(--bd);background:#110508;color:#fff;font-size:13px;font-weight:800;cursor:pointer;text-align:center}
     .mv.active{border-color:#fde047;background:rgba(245,158,11,.22)}
+    .coin-stage{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px 10px;background:radial-gradient(circle,rgba(245,158,11,.18),#090305 72%);border:1px solid var(--bd);border-radius:16px;margin-bottom:12px}
+    .coin{width:96px;height:96px;border-radius:50%;border:4px solid #fde047;background:radial-gradient(circle at 35% 30%,#fde047,#d97706,#92400e);display:flex;align-items:center;justify-content:center;font-size:40px;box-shadow:0 0 28px rgba(245,158,11,.5);transition:transform .15s}
+    @keyframes coinSpin{0%{transform:rotateY(0) scale(1)}50%{transform:rotateY(900deg) scale(1.12)}100%{transform:rotateY(1800deg) scale(1)}}
+    .coin.spinning{animation:coinSpin 1.1s ease-out}
+    .plinko-wrap{background:#090305;border:1px solid var(--bd);border-radius:16px;padding:10px 6px 8px;margin-bottom:10px;text-align:center}
+    #plinkoCanvas{width:100%;max-width:340px;height:auto;display:block;margin:0 auto}
+    .p-buckets{display:grid;grid-template-columns:repeat(9,1fr);gap:3px;max-width:340px;margin:4px auto 0}
+    .p-bk{border-radius:6px;padding:5px 1px;font-size:9px;font-weight:900;text-align:center;color:#fff;background:#3f1219;border:1px solid rgba(255,255,255,.12);direction:ltr;transition:transform .2s,box-shadow .2s}
+    .p-bk.edge{background:#b91c1c}.p-bk.mid{background:#b45309}.p-bk.low{background:#27272a;color:#d4d4d8}
+    .p-bk.hit{transform:scale(1.18);box-shadow:0 0 14px #fde047;border-color:#fde047;z-index:2}
     .item{display:flex;justify-content:space-between;align-items:center;gap:8px;background:#110508;border:1px solid var(--bd);border-radius:12px;padding:10px 12px;margin-bottom:8px;font-size:13px}
     .toast{position:fixed;top:14px;left:16px;right:16px;padding:12px 14px;border-radius:12px;font-size:13px;font-weight:700;z-index:999;display:none;text-align:center}
     .toast.ok{background:var(--ok);color:#fff;display:block}.toast.error{background:#be123c;color:#fff;display:block}
@@ -71,9 +81,11 @@
   </div>
 
   <div class="tabs">
-    <button id="tabRocket" class="tab active" onclick="openTab('rocket',this)">🚀 الصاروخ</button>
-    <button id="tabMines" class="tab" onclick="openTab('mines',this)">💣 الألغام</button>
-    <button id="tabPvp" class="tab" onclick="openTab('pvp',this)">✂️ PvP</button>
+    <button id="tabRocket" class="tab active" onclick="openTab('rocket',this)">🚀<br><span></span></button>
+    <button id="tabMines" class="tab" onclick="openTab('mines',this)">💣<br><span></span></button>
+    <button id="tabCoin" class="tab" onclick="openTab('coin',this)">🪙<br><span></span></button>
+    <button id="tabPlinko" class="tab" onclick="openTab('plinko',this)">🎱<br><span></span></button>
+    <button id="tabPvp" class="tab" onclick="openTab('pvp',this)">✂️<br><span>PvP</span></button>
   </div>
 
   <!-- 1) Rocket -->
@@ -118,7 +130,56 @@
     </div>
   </div>
 
-  <!-- 3) PvP Rock-Paper-Scissors -->
+  <!-- 3) Coinflip -->
+  <div id="sec-coin" class="sec">
+    <div class="card">
+      <div class="cur-row">
+        <button class="cur-btn active" data-c="pyro" onclick="setCur('pyro')">🪙 PYRO</button>
+        <button class="cur-btn g" data-c="gram" onclick="setCur('gram')">💎 GRAM</button>
+      </div>
+      <div class="coin-stage">
+        <div id="coinEl" class="coin">👑</div>
+        <div id="cStatus" style="font-size:13px;font-weight:800;color:var(--mut);margin-top:10px"></div>
+      </div>
+      <div class="cur-row">
+        <button id="cHeadsBtn" class="mv active" data-s="heads" onclick="setSide('heads')"></button>
+        <button id="cTailsBtn" class="mv" data-s="tails" onclick="setSide('tails')"></button>
+      </div>
+      <div class="lbl" id="cBetLbl"></div>
+      <div class="row">
+        <input id="cBet" class="in" type="number" step="any" value="50" />
+        <button id="cPlayBtn" class="btn btn-sm" style="height:46px;padding:0 20px" onclick="coinPlay()"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 4) Plinko -->
+  <div id="sec-plinko" class="sec">
+    <div class="card">
+      <div class="cur-row">
+        <button class="cur-btn active" data-c="pyro" onclick="setCur('pyro')">🪙 PYRO</button>
+        <button class="cur-btn g" data-c="gram" onclick="setCur('gram')">💎 GRAM</button>
+      </div>
+      <div class="lbl" id="pkRiskLbl"></div>
+      <div class="moves">
+        <button id="pkLow" class="mv" data-r="low" onclick="setRisk('low')"></button>
+        <button id="pkMed" class="mv active" data-r="medium" onclick="setRisk('medium')"></button>
+        <button id="pkHigh" class="mv" data-r="high" onclick="setRisk('high')"></button>
+      </div>
+      <div class="plinko-wrap">
+        <canvas id="plinkoCanvas" width="340" height="230"></canvas>
+        <div id="pBuckets" class="p-buckets"></div>
+      </div>
+      <div id="pkStatus" style="text-align:center;font-size:12px;color:var(--mut);font-weight:700;margin-bottom:8px"></div>
+      <div class="lbl" id="pkBetLbl"></div>
+      <div class="row">
+        <input id="pkBet" class="in" type="number" step="any" value="50" />
+        <button id="pkPlayBtn" class="btn btn-sm" style="height:46px;padding:0 20px" onclick="plinkoPlay()"></button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 5) PvP Rock-Paper-Scissors -->
   <div id="sec-pvp" class="sec">
     <div class="card">
       <div id="pvpCreateTitle" style="font-weight:900;font-size:15px;margin-bottom:8px"></div>
@@ -154,167 +215,95 @@
     const sl = localStorage.getItem("app_lang");
     let lang = ["ar","en","ru"].includes(sl) ? sl : "ar";
 
-    let cur = "pyro", move = "rock";
+    let cur = "pyro", move = "rock", side = "heads", risk = "medium";
     let rRoundId = null, rTimer = null, rStartTs = 0, rCurrentMult = 1, rBusy = false;
     let mRoundId = null, mRevealed = [], mMines = [], mActive = false, lastMinesCount = 3;
-    let pvpRoomsCache = [];
+    let cBusy = false, pkBusy = false, pvpRoomsCache = [];
+
+    const PLINKO_MULTS = {
+      low: [5.0, 2.0, 1.1, 0.9, 0.55, 0.9, 1.1, 2.0, 5.0],
+      medium: [12.0, 2.75, 1.25, 0.7, 0.4, 0.7, 1.25, 2.75, 12.0],
+      high: [27.0, 3.8, 1.45, 0.3, 0.2, 0.3, 1.45, 3.8, 27.0],
+    };
 
     const i18n = {
       ar: {
-        title: "PYRO Arena — الألعاب",
-        btn: "🌐 AR ▾",
-        back: "← التطبيق",
-        tabRocket: "🚀 الصاروخ",
-        tabMines: "💣 الألغام",
-        tabPvp: "✂️ PvP",
-        betLbl: "قيمة الرهان",
-        autoLbl: "سحب تلقائي (اختياري)",
-        autoPh: "مثلاً 2.0",
-        rIdle: "اضبط الرهان واضغط انطلاق",
-        rStart: "🚀 انطلاق",
-        rFlying: "الصاروخ يحلق... اسحب ربحك قبل الانفجار!",
-        rCash: m => `💰 اسحب عند ${m}x`,
-        rCashInit: "💰 اسحب الربح الآن",
-        rWon: (p, c) => `ربحت ${p} (انفجر عند ${c}x)`,
-        rWonToast: p => `🎉 ربحت ${p}!`,
-        rBoom: c => `انفجر الصاروخ عند ${c}x`,
-        rBoomToast: "💥 انفجر الصاروخ!",
-        mCountLbl: "عدد الألغام (1-15)",
-        mMultLbl: "المضاعف:",
-        mReady: "جاهز للبدء",
-        mStart: "💣 ابدأ الجولة",
-        mCashInit: "💰 اسحب الربح",
-        mMinesInfo: n => `ألغام: ${n}`,
-        mHit: "💥 أصبت لغماً!",
-        mHitToast: "💥 حظ أوفر!",
-        mWonInfo: p => `🎉 ربحت ${p}`,
-        mWonToast: p => `🎉 فوز كامل! +${p}`,
-        mCurWin: p => `الربح الحالي: ${p}`,
-        mCashBtn: (p, m) => `💰 اسحب ${p} (${m}x)`,
-        mCashed: p => `✅ سحبت ${p}`,
-        mCashedToast: p => `🎉 مبروك! ربحت ${p}`,
-        pvpTitle: "⚔️ إنشاء تحدّي جديد (عمولة 5%)",
-        pvpMoveLbl: "اختر حركتك",
-        rock: "🪨 حجر",
-        paper: "📄 ورقة",
-        scissors: "✂️ مقص",
-        pvpCreateBtn: "إنشاء غرفة",
-        pvpOpenTitle: "🔥 الغرف المفتوحة",
-        refresh: "تحديث",
-        pvpEmpty: "لا توجد غرف مفتوحة — أنشئ أول تحدٍّ!",
-        pvpCancel: "إلغاء",
-        pvpJoin: "تحدّي",
-        pvpCreated: id => `✅ تم إنشاء الغرفة #${id}`,
+        title: "PYRO Arena — الألعاب", btn: "🌐 AR ▾", back: "← التطبيق",
+        tRocket: "الصاروخ", tMines: "الألغام", tCoin: "العملة", tPlinko: "بلينكو",
+        betLbl: "قيمة الرهان", autoLbl: "سحب تلقائي (اختياري)", autoPh: "مثلاً 2.0",
+        rIdle: "اضبط الرهان واضغط انطلاق", rStart: "🚀 انطلاق", rFlying: "الصاروخ يحلق... اسحب ربحك قبل الانفجار!",
+        rCash: m => `💰 اسحب عند ${m}x`, rCashInit: "💰 اسحب الربح الآن",
+        rWon: (p, c) => `ربحت ${p} (انفجر عند ${c}x)`, rWonToast: p => `🎉 ربحت ${p}!`,
+        rBoom: c => `انفجر الصاروخ عند ${c}x`, rBoomToast: "💥 انفجر الصاروخ!",
+        mCountLbl: "عدد الألغام (1-15)", mMultLbl: "المضاعف:", mReady: "جاهز للبدء", mStart: "💣 ابدأ الجولة", mCashInit: "💰 اسحب الربح",
+        mMinesInfo: n => `ألغام: ${n}`, mHit: "💥 أصبت لغماً!", mHitToast: "💥 حظ أوفر!",
+        mWonInfo: p => `🎉 ربحت ${p}`, mWonToast: p => `🎉 فوز كامل! +${p}`,
+        mCurWin: p => `الربح الحالي: ${p}`, mCashBtn: (p, m) => `💰 اسحب ${p} (${m}x)`,
+        mCashed: p => `✅ سحبت ${p}`, mCashedToast: p => `🎉 مبروك! ربحت ${p}`,
+        cIdle: "اختر صورة أو كتابة — مضاعف 1.90x", cHeads: "👑 صورة", cTails: "🔥 كتابة", cPlay: "ارمِ",
+        cSpinning: "جاري رمي العملة...", cWon: (p, r) => `🎉 فزت! +${p} (${r})`, cLose: r => `😔 خسرت (${r})`,
+        pkRisk: "مستوى المخاطرة", pkLow: "منخفض", pkMed: "متوسط", pkHigh: "عالٍ", pkPlay: "أسقط الكرة",
+        pkIdle: "اختر المخاطرة واضغط إسقاط الكرة", pkDrop: "الكرة تسقط...",
+        pkRes: (m, p) => `النتيجة: ${m}x — العائد: ${p}`,
+        pvpTitle: "⚔️ إنشاء تحدّي جديد (عمولة 5%)", pvpMoveLbl: "اختر حركتك",
+        rock: "🪨 حجر", paper: "📄 ورقة", scissors: "✂️ مقص", pvpCreateBtn: "إنشاء غرفة",
+        pvpOpenTitle: "🔥 الغرف المفتوحة", refresh: "تحديث", pvpEmpty: "لا توجد غرف مفتوحة — أنشئ أول تحدٍّ!",
+        pvpCancel: "إلغاء", pvpJoin: "تحدّي", pvpCreated: id => `✅ تم إنشاء الغرفة #${id}`,
         pvpCanceled: "✅ تم إلغاء الغرفة وإرجاع الرهان",
-        pvpWin: (a, b, p) => `🏆 فزت! (${a} ضد ${b}) +${p}`,
-        pvpDraw: (a, b) => `🤝 تعادل! (${a} ضد ${b}) أُعيد رهانك`,
-        pvpLose: (a, b) => `😔 خسرت (${a} ضد ${b})`,
-        walletHint: "💡 لإيداع أو سحب عملات GRAM، توجّه إلى قسم المحفظة في التطبيق.",
-        err: "حدث خطأ"
+        pvpWin: (a, b, p) => `🏆 فزت! (${a} ضد ${b}) +${p}`, pvpDraw: (a, b) => `🤝 تعادل! (${a} ضد ${b}) أُعيد رهانك`, pvpLose: (a, b) => `😔 خسرت (${a} ضد ${b})`,
+        walletHint: "💡 لإيداع أو سحب عملات GRAM، توجّه إلى قسم المحفظة في التطبيق.", err: "حدث خطأ"
       },
       en: {
-        title: "PYRO Arena — Games",
-        btn: "🌐 EN ▾",
-        back: "← App",
-        tabRocket: "🚀 Rocket",
-        tabMines: "💣 Mines",
-        tabPvp: "✂️ PvP",
-        betLbl: "Bet Amount",
-        autoLbl: "Auto Cashout (optional)",
-        autoPh: "e.g. 2.0",
-        rIdle: "Set your bet and launch",
-        rStart: "🚀 Launch",
-        rFlying: "Flying... Cash out before it crashes!",
-        rCash: m => `💰 Cash out at ${m}x`,
-        rCashInit: "💰 Cash out now",
-        rWon: (p, c) => `You won ${p} (crashed at ${c}x)`,
-        rWonToast: p => `🎉 You won ${p}!`,
-        rBoom: c => `Crashed at ${c}x`,
-        rBoomToast: "💥 Rocket crashed!",
-        mCountLbl: "Mines (1-15)",
-        mMultLbl: "Multiplier:",
-        mReady: "Ready to play",
-        mStart: "💣 Start Round",
-        mCashInit: "💰 Cash out",
-        mMinesInfo: n => `Mines: ${n}`,
-        mHit: "💥 Hit a mine!",
-        mHitToast: "💥 Better luck next time!",
-        mWonInfo: p => `🎉 Won ${p}`,
-        mWonToast: p => `🎉 Full win! +${p}`,
-        mCurWin: p => `Current payout: ${p}`,
-        mCashBtn: (p, m) => `💰 Cash out ${p} (${m}x)`,
-        mCashed: p => `✅ Cashed out ${p}`,
-        mCashedToast: p => `🎉 Congrats! Won ${p}`,
-        pvpTitle: "⚔️ Create New Challenge (5% fee)",
-        pvpMoveLbl: "Choose your move",
-        rock: "🪨 Rock",
-        paper: "📄 Paper",
-        scissors: "✂️ Scissors",
-        pvpCreateBtn: "Create Room",
-        pvpOpenTitle: "🔥 Open Rooms",
-        refresh: "Refresh",
-        pvpEmpty: "No open rooms — create the first challenge!",
-        pvpCancel: "Cancel",
-        pvpJoin: "Play",
-        pvpCreated: id => `✅ Room #${id} created`,
+        title: "PYRO Arena — Games", btn: "🌐 EN ▾", back: "← App",
+        tRocket: "Rocket", tMines: "Mines", tCoin: "Coin", tPlinko: "Plinko",
+        betLbl: "Bet Amount", autoLbl: "Auto Cashout (optional)", autoPh: "e.g. 2.0",
+        rIdle: "Set your bet and launch", rStart: "🚀 Launch", rFlying: "Flying... Cash out before it crashes!",
+        rCash: m => `💰 Cash out at ${m}x`, rCashInit: "💰 Cash out now",
+        rWon: (p, c) => `You won ${p} (crashed at ${c}x)`, rWonToast: p => `🎉 You won ${p}!`,
+        rBoom: c => `Crashed at ${c}x`, rBoomToast: "💥 Rocket crashed!",
+        mCountLbl: "Mines (1-15)", mMultLbl: "Multiplier:", mReady: "Ready to play", mStart: "💣 Start Round", mCashInit: "💰 Cash out",
+        mMinesInfo: n => `Mines: ${n}`, mHit: "💥 Hit a mine!", mHitToast: "💥 Better luck next time!",
+        mWonInfo: p => `🎉 Won ${p}`, mWonToast: p => `🎉 Full win! +${p}`,
+        mCurWin: p => `Current payout: ${p}`, mCashBtn: (p, m) => `💰 Cash out ${p} (${m}x)`,
+        mCashed: p => `✅ Cashed out ${p}`, mCashedToast: p => `🎉 Congrats! Won ${p}`,
+        cIdle: "Pick heads or tails — 1.90x payout", cHeads: "👑 Heads", cTails: "🔥 Tails", cPlay: "Flip",
+        cSpinning: "Flipping coin...", cWon: (p, r) => `🎉 Won! +${p} (${r})`, cLose: r => `😔 Lost (${r})`,
+        pkRisk: "Risk Level", pkLow: "Low", pkMed: "Medium", pkHigh: "High", pkPlay: "Drop Ball",
+        pkIdle: "Choose risk and drop the ball", pkDrop: "Dropping...",
+        pkRes: (m, p) => `Result: ${m}x — Payout: ${p}`,
+        pvpTitle: "⚔️ Create New Challenge (5% fee)", pvpMoveLbl: "Choose your move",
+        rock: "🪨 Rock", paper: "📄 Paper", scissors: "✂️ Scissors", pvpCreateBtn: "Create Room",
+        pvpOpenTitle: "🔥 Open Rooms", refresh: "Refresh", pvpEmpty: "No open rooms — create the first challenge!",
+        pvpCancel: "Cancel", pvpJoin: "Play", pvpCreated: id => `✅ Room #${id} created`,
         pvpCanceled: "✅ Room canceled & refunded",
-        pvpWin: (a, b, p) => `🏆 You won! (${a} vs ${b}) +${p}`,
-        pvpDraw: (a, b) => `🤝 Draw! (${a} vs ${b}) Bet refunded`,
-        pvpLose: (a, b) => `😔 You lost (${a} vs ${b})`,
-        walletHint: "💡 To deposit or withdraw GRAM, go to the Wallet tab in the app.",
-        err: "An error occurred"
+        pvpWin: (a, b, p) => `🏆 You won! (${a} vs ${b}) +${p}`, pvpDraw: (a, b) => `🤝 Draw! (${a} vs ${b}) Bet refunded`, pvpLose: (a, b) => `😔 You lost (${a} vs ${b})`,
+        walletHint: "💡 To deposit or withdraw GRAM, go to the Wallet tab in the app.", err: "An error occurred"
       },
       ru: {
-        title: "PYRO Arena — Игры",
-        btn: "🌐 RU ▾",
-        back: "← Назад",
-        tabRocket: "🚀 Ракета",
-        tabMines: "💣 Мины",
-        tabPvp: "✂️ PvP",
-        betLbl: "Ставка",
-        autoLbl: "Автовывод (необяз.)",
-        autoPh: "напр. 2.0",
-        rIdle: "Задайте ставку и стартуйте",
-        rStart: "🚀 Старт",
-        rFlying: "Полёт... Заберите выигрыш до взрыва!",
-        rCash: m => `💰 Забрать на ${m}x`,
-        rCashInit: "💰 Забрать сейчас",
-        rWon: (p, c) => `Выигрыш ${p} (взрыв на ${c}x)`,
-        rWonToast: p => `🎉 Вы выиграли ${p}!`,
-        rBoom: c => `Взрыв на ${c}x`,
-        rBoomToast: "💥 Ракета взорвалась!",
-        mCountLbl: "Мины (1-15)",
-        mMultLbl: "Множитель:",
-        mReady: "Готово к старту",
-        mStart: "💣 Начать раунд",
-        mCashInit: "💰 Забрать",
-        mMinesInfo: n => `Мины: ${n}`,
-        mHit: "💥 Вы подорвались!",
-        mHitToast: "💥 Повезёт в следующий раз!",
-        mWonInfo: p => `🎉 Выигрыш ${p}`,
-        mWonToast: p => `🎉 Полная победа! +${p}`,
-        mCurWin: p => `Текущий приз: ${p}`,
-        mCashBtn: (p, m) => `💰 Забрать ${p} (${m}x)`,
-        mCashed: p => `✅ Забрано ${p}`,
-        mCashedToast: p => `🎉 Поздравляем! +${p}`,
-        pvpTitle: "⚔️ Создать вызов (комиссия 5%)",
-        pvpMoveLbl: "Выберите ход",
-        rock: "🪨 Камень",
-        paper: "📄 Бумага",
-        scissors: "✂️ Ножницы",
-        pvpCreateBtn: "Создать",
-        pvpOpenTitle: "🔥 Открытые комнаты",
-        refresh: "Обновить",
-        pvpEmpty: "Нет комнат — создайте первый вызов!",
-        pvpCancel: "Отмена",
-        pvpJoin: "Играть",
-        pvpCreated: id => `✅ Комната #${id} создана`,
+        title: "PYRO Arena — Игры", btn: "🌐 RU ▾", back: "← Назад",
+        tRocket: "Ракета", tMines: "Мины", tCoin: "Монетка", tPlinko: "Плинко",
+        betLbl: "Ставка", autoLbl: "Автовывод (необяз.)", autoPh: "напр. 2.0",
+        rIdle: "Задайте ставку и стартуйте", rStart: "🚀 Старт", rFlying: "Полёт... Заберите выигрыш до взрыва!",
+        rCash: m => `💰 Забрать на ${m}x`, rCashInit: "💰 Забрать сейчас",
+        rWon: (p, c) => `Выигрыш ${p} (взрыв на ${c}x)`, rWonToast: p => `🎉 Вы выиграли ${p}!`,
+        rBoom: c => `Взрыв на ${c}x`, rBoomToast: "💥 Ракета взорвалась!",
+        mCountLbl: "Мины (1-15)", mMultLbl: "Множитель:", mReady: "Готово к старту", mStart: "💣 Начать раунд", mCashInit: "💰 Забрать",
+        mMinesInfo: n => `Мины: ${n}`, mHit: "💥 Вы подорвались!", mHitToast: "💥 Повезёт в следующий раз!",
+        mWonInfo: p => `🎉 Выигрыш ${p}`, mWonToast: p => `🎉 Полная победа! +${p}`,
+        mCurWin: p => `Текущий приз: ${p}`, mCashBtn: (p, m) => `💰 Забрать ${p} (${m}x)`,
+        mCashed: p => `✅ Забрано ${p}`, mCashedToast: p => `🎉 Поздравляем! +${p}`,
+        cIdle: "Орёл или решка — коэффициент 1.90x", cHeads: "👑 Орёл", cTails: "🔥 Решка", cPlay: "Бросить",
+        cSpinning: "Подбрасываем...", cWon: (p, r) => `🎉 Победа! +${p} (${r})`, cLose: r => `😔 Проигрыш (${r})`,
+        pkRisk: "Уровень риска", pkLow: "Низкий", pkMed: "Средний", pkHigh: "Высокий", pkPlay: "Бросить шар",
+        pkIdle: "Выберите риск и бросьте шар", pkDrop: "Шар падает...",
+        pkRes: (m, p) => `Результат: ${m}x — Выплата: ${p}`,
+        pvpTitle: "⚔️ Создать вызов (комиссия 5%)", pvpMoveLbl: "Выберите ход",
+        rock: "🪨 Камень", paper: "📄 Бумага", scissors: "✂️ Ножницы", pvpCreateBtn: "Создать",
+        pvpOpenTitle: "🔥 Открытые комнаты", refresh: "Обновить", pvpEmpty: "Нет комнат — создайте первый вызов!",
+        pvpCancel: "Отмена", pvpJoin: "Играть", pvpCreated: id => `✅ Комната #${id} создана`,
         pvpCanceled: "✅ Комната отменена, возврат выполнен",
-        pvpWin: (a, b, p) => `🏆 Победа! (${a} против ${b}) +${p}`,
-        pvpDraw: (a, b) => `🤝 Ничья! (${a} против ${b}) Возврат`,
-        pvpLose: (a, b) => `😔 Поражение (${a} против ${b})`,
-        walletHint: "💡 Пополнение и вывод GRAM находятся во вкладке Кошелёк в приложении.",
-        err: "Произошла ошибка"
+        pvpWin: (a, b, p) => `🏆 Победа! (${a} против ${b}) +${p}`, pvpDraw: (a, b) => `🤝 Ничья! (${a} против ${b}) Возврат`, pvpLose: (a, b) => `😔 Поражение (${a} против ${b})`,
+        walletHint: "💡 Пополнение и вывод GRAM находятся во вкладке Кошелёк в приложении.", err: "Произошла ошибка"
       }
     };
 
@@ -328,15 +317,16 @@
       document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
       document.title = tr("title");
       document.getElementById("langBtn").textContent = tr("btn");
-      document.querySelectorAll(".lang-opt").forEach(o => {
-        const c = o.dataset.lang === lang;
-        o.classList.toggle("active", c);
-        o.querySelector(".chk").textContent = c ? "✓" : "";
-      });
+      document.querySelectorAll(".lang-opt").forEach(o => { const c = o.dataset.lang === lang; o.classList.toggle("active", c); o.querySelector(".chk").textContent = c ? "✓" : ""; });
+      document.querySelector("#tabRocket span").textContent = tr("tRocket");
+      document.querySelector("#tabMines span").textContent = tr("tMines");
+      document.querySelector("#tabCoin span").textContent = tr("tCoin");
+      document.querySelector("#tabPlinko span").textContent = tr("tPlinko");
       const map = [
-        ["backBtn","back"],["tabRocket","tabRocket"],["tabMines","tabMines"],["tabPvp","tabPvp"],
-        ["rBetLbl","betLbl"],["rAutoLbl","autoLbl"],["rStartBtn","rStart"],["rCashBtn","rCashInit"],
+        ["backBtn","back"],["rBetLbl","betLbl"],["rAutoLbl","autoLbl"],["rStartBtn","rStart"],["rCashBtn","rCashInit"],
         ["mBetLbl","betLbl"],["mCountLbl","mCountLbl"],["mMultLbl","mMultLbl"],["mStartBtn","mStart"],["mCashBtn","mCashInit"],
+        ["cHeadsBtn","cHeads"],["cTailsBtn","cTails"],["cBetLbl","betLbl"],["cPlayBtn","cPlay"],
+        ["pkRiskLbl","pkRisk"],["pkLow","pkLow"],["pkMed","pkMed"],["pkHigh","pkHigh"],["pkBetLbl","betLbl"],["pkPlayBtn","pkPlay"],
         ["pvpCreateTitle","pvpTitle"],["pvpMoveLbl","pvpMoveLbl"],["mvRock","rock"],["mvPaper","paper"],["mvScissors","scissors"],
         ["pvpCreateBtn","pvpCreateBtn"],["pvpOpenTitle","pvpOpenTitle"],["pvpRefreshBtn","refresh"],["walletHint","walletHint"]
       ];
@@ -345,6 +335,8 @@
       if (!rRoundId) document.getElementById("rStatus").textContent = tr("rIdle");
       if (!mActive) document.getElementById("mInfo").textContent = tr("mReady");
       else document.getElementById("mInfo").textContent = tr("mMinesInfo", lastMinesCount);
+      if (!cBusy) document.getElementById("cStatus").textContent = tr("cIdle");
+      if (!pkBusy) document.getElementById("pkStatus").textContent = tr("pkIdle");
       renderPvpRooms();
     }
 
@@ -365,13 +357,14 @@
       cur = c;
       document.querySelectorAll(".cur-btn").forEach(b => b.classList.toggle("active", b.dataset.c === c));
       const def = c === "gram" ? "0.5" : "50";
-      document.getElementById("rBet").value = def;
-      document.getElementById("mBet").value = def;
-      document.getElementById("pBet").value = def;
+      ["rBet","mBet","cBet","pkBet","pBet"].forEach(id => { const el = document.getElementById(id); if (el) el.value = def; });
     }
-    function setMove(m){
-      move = m;
-      document.querySelectorAll(".mv").forEach(b => b.classList.toggle("active", b.dataset.m === m));
+    function setMove(m){ move = m; document.querySelectorAll("#sec-pvp .mv").forEach(b => b.classList.toggle("active", b.dataset.m === m)); }
+    function setSide(s){ side = s; document.querySelectorAll("#sec-coin .mv").forEach(b => b.classList.toggle("active", b.dataset.s === s)); }
+    function setRisk(r){
+      risk = r;
+      document.querySelectorAll("#sec-plinko .mv").forEach(b => b.classList.toggle("active", b.dataset.r === r));
+      renderPlinkoBuckets(-1);
     }
     function openTab(id, btn){
       document.querySelectorAll(".sec").forEach(s => s.classList.remove("active"));
@@ -379,6 +372,7 @@
       document.getElementById("sec-" + id).classList.add("active");
       btn.classList.add("active");
       if (id === "pvp") loadState();
+      if (id === "plinko") { renderPlinkoBuckets(-1); drawPlinkoBoard(null); }
     }
 
     // === Rocket ===
@@ -400,10 +394,7 @@
           rCurrentMult = Math.min(100, +(1 + Math.pow(sec * 0.42, 1.45)).toFixed(2));
           document.getElementById("rMult").textContent = rCurrentMult.toFixed(2) + "x";
           document.getElementById("rCashBtn").textContent = tr("rCash", rCurrentMult.toFixed(2));
-          if (auto >= 1.05 && rCurrentMult >= auto && !rBusy) {
-            rCurrentMult = auto;
-            rocketCashout();
-          }
+          if (auto >= 1.05 && rCurrentMult >= auto && !rBusy) { rCurrentMult = auto; rocketCashout(); }
         }, 80);
       } catch(e){ toast(e.message, "error"); }
     }
@@ -417,24 +408,14 @@
         setBals(r.pyroBalance, r.gramBalance);
         const rm = document.getElementById("rMult");
         if (r.won) {
-          document.getElementById("rIco").textContent = "🎉";
-          rm.className = "r-mult win";
-          rm.textContent = r.cashoutMult.toFixed(2) + "x";
-          document.getElementById("rStatus").textContent = tr("rWon", r.payout, r.crashPoint);
-          toast(tr("rWonToast", r.payout));
+          document.getElementById("rIco").textContent = "🎉"; rm.className = "r-mult win"; rm.textContent = r.cashoutMult.toFixed(2) + "x";
+          document.getElementById("rStatus").textContent = tr("rWon", r.payout, r.crashPoint); toast(tr("rWonToast", r.payout));
         } else {
-          document.getElementById("rIco").textContent = "💥";
-          rm.className = "r-mult boom";
-          rm.textContent = r.crashPoint.toFixed(2) + "x";
-          document.getElementById("rStatus").textContent = tr("rBoom", r.crashPoint);
-          toast(tr("rBoomToast"), "error");
+          document.getElementById("rIco").textContent = "💥"; rm.className = "r-mult boom"; rm.textContent = r.crashPoint.toFixed(2) + "x";
+          document.getElementById("rStatus").textContent = tr("rBoom", r.crashPoint); toast(tr("rBoomToast"), "error");
         }
       } catch(e){ toast(e.message, "error"); }
-      finally {
-        rRoundId = null; rBusy = false;
-        document.getElementById("rStartBtn").style.display = "block";
-        document.getElementById("rCashBtn").style.display = "none";
-      }
+      finally { rRoundId = null; rBusy = false; document.getElementById("rStartBtn").style.display = "block"; document.getElementById("rCashBtn").style.display = "none"; }
     }
 
     // === Mines ===
@@ -442,14 +423,11 @@
       const g = document.getElementById("mGrid");
       g.innerHTML = Array.from({length:25}, (_, i) => {
         const isSafe = mRevealed.includes(i), isBoom = mMines.includes(i);
-        const cls = isBoom ? "tile boom" : isSafe ? "tile safe" : "tile";
-        const txt = isBoom ? "💣" : isSafe ? "💎" : "";
-        return `<button class="${cls}" onclick="minesPick(${i})" ${(!mActive || isSafe) ? "disabled" : ""}>${txt}</button>`;
+        return `<button class="${isBoom ? "tile boom" : isSafe ? "tile safe" : "tile"}" onclick="minesPick(${i})" ${(!mActive || isSafe) ? "disabled" : ""}>${isBoom ? "💣" : isSafe ? "💎" : ""}</button>`;
       }).join("");
     }
     async function minesStart(){
-      const amt = Number(document.getElementById("mBet").value);
-      const minesCount = Number(document.getElementById("mCount").value);
+      const amt = Number(document.getElementById("mBet").value), minesCount = Number(document.getElementById("mCount").value);
       try {
         const d = await api("/api/games/mines/start", { method:"POST", body: JSON.stringify({ currency: cur, amount: amt, minesCount }) });
         setBals(d.pyroBalance, d.gramBalance);
@@ -468,25 +446,18 @@
         const r = await api("/api/games/mines/pick", { method:"POST", body: JSON.stringify({ roundId: mRoundId, index: i }) });
         mRevealed = r.revealed || mRevealed;
         if (r.hitMine) {
-          mActive = false; mMines = r.mines || [i];
-          setBals(r.pyroBalance, r.gramBalance);
+          mActive = false; mMines = r.mines || [i]; setBals(r.pyroBalance, r.gramBalance);
           document.getElementById("mInfo").textContent = tr("mHit");
-          document.getElementById("mStartBtn").style.display = "block";
-          document.getElementById("mCashBtn").style.display = "none";
+          document.getElementById("mStartBtn").style.display = "block"; document.getElementById("mCashBtn").style.display = "none";
           toast(tr("mHitToast"), "error");
         } else if (r.status === "won") {
-          mActive = false; mMines = r.mines || [];
-          setBals(r.pyroBalance, r.gramBalance);
-          document.getElementById("mMult").textContent = r.multiplier + "x";
-          document.getElementById("mInfo").textContent = tr("mWonInfo", r.payout);
-          document.getElementById("mStartBtn").style.display = "block";
-          document.getElementById("mCashBtn").style.display = "none";
+          mActive = false; mMines = r.mines || []; setBals(r.pyroBalance, r.gramBalance);
+          document.getElementById("mMult").textContent = r.multiplier + "x"; document.getElementById("mInfo").textContent = tr("mWonInfo", r.payout);
+          document.getElementById("mStartBtn").style.display = "block"; document.getElementById("mCashBtn").style.display = "none";
           toast(tr("mWonToast", r.payout));
         } else {
-          document.getElementById("mMult").textContent = r.multiplier + "x";
-          document.getElementById("mInfo").textContent = tr("mCurWin", r.potentialPayout);
-          document.getElementById("mCashBtn").disabled = false;
-          document.getElementById("mCashBtn").textContent = tr("mCashBtn", r.potentialPayout, r.multiplier);
+          document.getElementById("mMult").textContent = r.multiplier + "x"; document.getElementById("mInfo").textContent = tr("mCurWin", r.potentialPayout);
+          document.getElementById("mCashBtn").disabled = false; document.getElementById("mCashBtn").textContent = tr("mCashBtn", r.potentialPayout, r.multiplier);
         }
         renderMinesGrid();
       } catch(e){ toast(e.message, "error"); }
@@ -495,14 +466,110 @@
       if (!mActive || !mRoundId) return;
       try {
         const r = await api("/api/games/mines/cashout", { method:"POST", body: JSON.stringify({ roundId: mRoundId }) });
-        mActive = false; mMines = r.mines || [];
-        setBals(r.pyroBalance, r.gramBalance);
+        mActive = false; mMines = r.mines || []; setBals(r.pyroBalance, r.gramBalance);
         document.getElementById("mInfo").textContent = tr("mCashed", r.payout);
-        document.getElementById("mStartBtn").style.display = "block";
-        document.getElementById("mCashBtn").style.display = "none";
-        toast(tr("mCashedToast", r.payout));
-        renderMinesGrid();
+        document.getElementById("mStartBtn").style.display = "block"; document.getElementById("mCashBtn").style.display = "none";
+        toast(tr("mCashedToast", r.payout)); renderMinesGrid();
       } catch(e){ toast(e.message, "error"); }
+    }
+
+    // === Coinflip ===
+    async function coinPlay(){
+      if (cBusy) return;
+      const amt = Number(document.getElementById("cBet").value);
+      const coinEl = document.getElementById("coinEl"), btn = document.getElementById("cPlayBtn");
+      cBusy = true; btn.disabled = true;
+      document.getElementById("cStatus").textContent = tr("cSpinning");
+      coinEl.classList.remove("spinning"); void coinEl.offsetWidth; coinEl.classList.add("spinning");
+      try {
+        const d = await api("/api/games/coinflip/play", { method:"POST", body: JSON.stringify({ currency: cur, amount: amt, side }) });
+        await new Promise(r => setTimeout(r, 950));
+        setBals(d.pyroBalance, d.gramBalance);
+        const rIco = d.result === "heads" ? "👑" : "🔥";
+        coinEl.textContent = rIco;
+        const rLbl = d.result === "heads" ? tr("cHeads") : tr("cTails");
+        if (d.won) {
+          document.getElementById("cStatus").style.color = "var(--ok)";
+          document.getElementById("cStatus").textContent = tr("cWon", d.payout, rLbl);
+          toast(tr("cWon", d.payout, rLbl));
+        } else {
+          document.getElementById("cStatus").style.color = "var(--err)";
+          document.getElementById("cStatus").textContent = tr("cLose", rLbl);
+          toast(tr("cLose", rLbl), "error");
+        }
+      } catch(e){ toast(e.message, "error"); document.getElementById("cStatus").textContent = tr("cIdle"); }
+      finally { cBusy = false; btn.disabled = false; coinEl.classList.remove("spinning"); }
+    }
+
+    // === Plinko ===
+    function renderPlinkoBuckets(hitIdx){
+      const mults = PLINKO_MULTS[risk];
+      const box = document.getElementById("pBuckets");
+      box.innerHTML = mults.map((m, i) => {
+        const cls = (i === 0 || i === 8) ? "edge" : (i === 1 || i === 7) ? "mid" : (m < 1 ? "low" : "");
+        return `<div class="p-bk ${cls} ${i === hitIdx ? "hit" : ""}">${m}x</div>`;
+      }).join("");
+    }
+    function drawPlinkoBoard(ball){
+      const canvas = document.getElementById("plinkoCanvas");
+      if (!canvas) return;
+      const ctx = canvas.getContext("2d");
+      const W = canvas.width, H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+      const rows = 8, startY = 26, rowGap = 24, pegGap = 34;
+      for (let r = 0; r < rows; r++) {
+        const cols = r + 3;
+        const rowW = (cols - 1) * pegGap;
+        const x0 = (W - rowW) / 2;
+        for (let c = 0; c < cols; c++) {
+          ctx.beginPath();
+          ctx.arc(x0 + c * pegGap, startY + r * rowGap, 3.6, 0, Math.PI * 2);
+          ctx.fillStyle = "#fde68a";
+          ctx.fill();
+        }
+      }
+      if (ball) {
+        ctx.beginPath();
+        ctx.arc(ball.x, ball.y, 7.5, 0, Math.PI * 2);
+        ctx.fillStyle = "#38bdf8";
+        ctx.shadowColor = "#38bdf8";
+        ctx.shadowBlur = 12;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+      }
+    }
+    async function plinkoPlay(){
+      if (pkBusy) return;
+      const amt = Number(document.getElementById("pkBet").value);
+      const btn = document.getElementById("pkPlayBtn");
+      pkBusy = true; btn.disabled = true;
+      renderPlinkoBuckets(-1);
+      document.getElementById("pkStatus").textContent = tr("pkDrop");
+      try {
+        const d = await api("/api/games/plinko/play", { method:"POST", body: JSON.stringify({ currency: cur, amount: amt, risk }) });
+        const W = 340, startY = 14, rowGap = 24, pegGap = 34;
+        let x = W / 2, y = startY;
+        const points = [{ x, y }];
+        for (let r = 0; r < d.path.length; r++) {
+          x += (d.path[r] === 1 ? 1 : -1) * (pegGap / 2);
+          y = 26 + r * rowGap + 12;
+          points.push({ x, y });
+        }
+        for (let i = 0; i < points.length - 1; i++) {
+          const a = points[i], b = points[i + 1];
+          for (let s = 1; s <= 5; s++) {
+            const t = s / 5;
+            drawPlinkoBoard({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+            await new Promise(r => setTimeout(r, 20));
+          }
+        }
+        setBals(d.pyroBalance, d.gramBalance);
+        renderPlinkoBuckets(d.bucket);
+        const msg = tr("pkRes", d.multiplier, d.payout);
+        document.getElementById("pkStatus").textContent = msg;
+        toast(msg, d.multiplier >= 1 ? "ok" : "error");
+      } catch(e){ toast(e.message, "error"); document.getElementById("pkStatus").textContent = tr("pkIdle"); }
+      finally { pkBusy = false; btn.disabled = false; }
     }
 
     // === PvP ===
@@ -521,17 +588,13 @@
       const amt = Number(document.getElementById("pBet").value);
       try {
         const d = await api("/api/games/pvp/create", { method:"POST", body: JSON.stringify({ currency: cur, amount: amt, move }) });
-        setBals(d.pyroBalance, d.gramBalance);
-        toast(tr("pvpCreated", d.roomId));
-        loadState();
+        setBals(d.pyroBalance, d.gramBalance); toast(tr("pvpCreated", d.roomId)); loadState();
       } catch(e){ toast(e.message, "error"); }
     }
     async function pvpCancel(id){
       try {
         const d = await api("/api/games/pvp/cancel", { method:"POST", body: JSON.stringify({ roomId: id }) });
-        setBals(d.pyroBalance, d.gramBalance);
-        toast(tr("pvpCanceled"));
-        loadState();
+        setBals(d.pyroBalance, d.gramBalance); toast(tr("pvpCanceled")); loadState();
       } catch(e){ toast(e.message, "error"); }
     }
     async function pvpJoin(id){
@@ -564,6 +627,8 @@
     }
 
     applyLang();
+    renderPlinkoBuckets(-1);
+    drawPlinkoBoard(null);
     loadState();
   </script>
 </body>
