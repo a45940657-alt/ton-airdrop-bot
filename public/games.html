@@ -3,19 +3,22 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-  <title>PYRO Arena — الألعاب</title>
+  <title>PYRO Arena</title>
   <script src="https://telegram.org/js/telegram-web-app.js"></script>
-  <script src="https://unpkg.com/@tonconnect/ui@latest/dist/tonconnect-ui.min.js"></script>
   <style>
     :root{--bg:#050203;--card:rgba(18,7,10,.9);--bd:rgba(245,158,11,.26);--pri:#dc2626;--gold:#f59e0b;--ok:#10b981;--err:#fb7185;--txt:#f8fafc;--mut:#a1a1aa}
     *{box-sizing:border-box;font-family:system-ui,-apple-system,sans-serif}
     body{margin:0;padding:12px 14px 40px;background:radial-gradient(circle at 80% 10%,rgba(245,158,11,.15) 0%,transparent 42%),radial-gradient(circle at 50% 34%,rgba(185,28,28,.4) 0%,var(--bg) 74%);background-color:var(--bg);color:var(--txt);min-height:100vh}
-    .top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px}
-    .back{background:#1c090d;color:#fcd34d;border:1px solid var(--bd);border-radius:999px;padding:7px 14px;font-size:12px;font-weight:800;cursor:pointer;text-decoration:none}
+    .top{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:12px;flex-wrap:wrap}
+    .top-l{display:flex;align-items:center;gap:6px;position:relative}
+    .back,.lang-btn{background:#1c090d;color:#fcd34d;border:1px solid var(--bd);border-radius:999px;padding:7px 12px;font-size:12px;font-weight:800;cursor:pointer;text-decoration:none}
+    .lang-btn{color:var(--txt)}
+    .lang-menu{display:none;position:absolute;top:36px;inset-inline-start:0;min-width:120px;background:#16070a;border:1px solid var(--bd);border-radius:12px;box-shadow:0 10px 25px rgba(0,0,0,.7);overflow:hidden;z-index:90}.lang-menu.open{display:block}
+    .lang-opt{width:100%;background:none;border:none;color:var(--txt);padding:9px 12px;font-size:13px;font-weight:600;text-align:start;cursor:pointer;display:flex;justify-content:space-between}.lang-opt.active{background:#2d0c12;color:#fcd34d}
     .bals{display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
     .bal-pill{background:#16070a;border:1px solid var(--bd);border-radius:999px;padding:5px 11px;font-size:12px;font-weight:900;color:#fcd34d;direction:ltr}
     .bal-pill.g{color:#38bdf8;border-color:rgba(56,189,248,.45)}
-    .tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-bottom:12px}
+    .tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:12px}
     .tab{background:#16070a;border:1px solid var(--bd);color:var(--mut);border-radius:14px;padding:10px 4px;font-size:12px;font-weight:800;cursor:pointer;text-align:center}
     .tab.active{background:linear-gradient(135deg,#b91c1c,#f59e0b);color:#fff;border-color:#fde047}
     .card{background:var(--card);border:1px solid var(--bd);border-radius:18px;padding:14px;margin-bottom:12px}
@@ -29,7 +32,7 @@
     .btn:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
     .btn-ok{background:linear-gradient(90deg,#059669,#10b981)}
     .btn-out{background:transparent;border:1px solid var(--gold);color:#fcd34d;box-shadow:none}
-    .btn-sm{width:auto;padding:7px 12px;font-size:12px;border-radius:999px}
+    .btn-sm{width:auto;padding:7px 12px;font-size:12px;border-radius:999px;white-space:nowrap}
     .row{display:flex;gap:8px;align-items:center;margin-bottom:10px}
     .rocket-box{background:radial-gradient(circle at 50% 80%,rgba(220,38,38,.32),#090305 75%);border:1px solid var(--bd);border-radius:16px;padding:24px 12px;text-align:center;margin-bottom:12px}
     .r-mult{font-size:44px;font-weight:900;color:#fcd34d;direction:ltr}
@@ -45,13 +48,22 @@
     .toast{position:fixed;top:14px;left:16px;right:16px;padding:12px 14px;border-radius:12px;font-size:13px;font-weight:700;z-index:999;display:none;text-align:center}
     .toast.ok{background:var(--ok);color:#fff;display:block}.toast.error{background:#be123c;color:#fff;display:block}
     .lbl{font-size:12px;color:var(--mut);margin-bottom:6px;font-weight:700}
+    .hint{text-align:center;font-size:11px;color:var(--mut);margin-top:8px}
   </style>
 </head>
 <body>
   <div id="toast" class="toast"></div>
 
   <div class="top">
-    <a class="back" href="/">← التطبيق</a>
+    <div class="top-l">
+      <a id="backBtn" class="back" href="/">← التطبيق</a>
+      <button id="langBtn" class="lang-btn" onclick="toggleMenu(event)">🌐 AR ▾</button>
+      <div id="langMenu" class="lang-menu">
+        <button class="lang-opt" data-lang="ar" onclick="setLang('ar')"><span>العربية</span><span class="chk"></span></button>
+        <button class="lang-opt" data-lang="en" onclick="setLang('en')"><span>English</span><span class="chk"></span></button>
+        <button class="lang-opt" data-lang="ru" onclick="setLang('ru')"><span>Русский</span><span class="chk"></span></button>
+      </div>
+    </div>
     <div class="bals">
       <div id="pyroBal" class="bal-pill">0 PYRO</div>
       <div id="gramBal" class="bal-pill g">0 GRAM</div>
@@ -59,13 +71,12 @@
   </div>
 
   <div class="tabs">
-    <button class="tab active" onclick="openTab('rocket',this)">🚀 الصاروخ</button>
-    <button class="tab" onclick="openTab('mines',this)">💣 الألغام</button>
-    <button class="tab" onclick="openTab('pvp',this)">✂️ PvP</button>
-    <button class="tab" onclick="openTab('gram',this)">💎 GRAM</button>
+    <button id="tabRocket" class="tab active" onclick="openTab('rocket',this)">🚀 الصاروخ</button>
+    <button id="tabMines" class="tab" onclick="openTab('mines',this)">💣 الألغام</button>
+    <button id="tabPvp" class="tab" onclick="openTab('pvp',this)">✂️ PvP</button>
   </div>
 
-  <!-- 1) الصاروخ -->
+  <!-- 1) Rocket -->
   <div id="sec-rocket" class="sec active">
     <div class="card">
       <div class="cur-row">
@@ -75,18 +86,18 @@
       <div class="rocket-box">
         <div style="font-size:28px;margin-bottom:4px" id="rIco">🚀</div>
         <div id="rMult" class="r-mult">1.00x</div>
-        <div id="rStatus" style="font-size:12px;color:var(--mut);margin-top:4px">اضبط الرهان واضغط انطلاق</div>
+        <div id="rStatus" style="font-size:12px;color:var(--mut);margin-top:4px"></div>
       </div>
       <div class="row">
-        <div style="flex:1"><div class="lbl">قيمة الرهان</div><input id="rBet" class="in" type="number" step="any" value="50" /></div>
-        <div style="flex:1"><div class="lbl">سحب تلقائي (اختياري)</div><input id="rAuto" class="in" type="number" step="0.1" placeholder="مثلاً 2.0" /></div>
+        <div style="flex:1"><div id="rBetLbl" class="lbl"></div><input id="rBet" class="in" type="number" step="any" value="50" /></div>
+        <div style="flex:1"><div id="rAutoLbl" class="lbl"></div><input id="rAuto" class="in" type="number" step="0.1" placeholder="2.0" /></div>
       </div>
-      <button id="rStartBtn" class="btn" onclick="rocketStart()">🚀 انطلاق</button>
-      <button id="rCashBtn" class="btn btn-ok" style="display:none;margin-top:8px" onclick="rocketCashout()">💰 اسحب الربح الآن</button>
+      <button id="rStartBtn" class="btn" onclick="rocketStart()"></button>
+      <button id="rCashBtn" class="btn btn-ok" style="display:none;margin-top:8px" onclick="rocketCashout()"></button>
     </div>
   </div>
 
-  <!-- 2) الألغام -->
+  <!-- 2) Mines -->
   <div id="sec-mines" class="sec">
     <div class="card">
       <div class="cur-row">
@@ -94,81 +105,248 @@
         <button class="cur-btn g" data-c="gram" onclick="setCur('gram')">💎 GRAM</button>
       </div>
       <div class="row">
-        <div style="flex:1"><div class="lbl">قيمة الرهان</div><input id="mBet" class="in" type="number" step="any" value="50" /></div>
-        <div style="flex:1"><div class="lbl">عدد الألغام (1-15)</div><input id="mCount" class="in" type="number" min="1" max="15" value="3" /></div>
+        <div style="flex:1"><div id="mBetLbl" class="lbl"></div><input id="mBet" class="in" type="number" step="any" value="50" /></div>
+        <div style="flex:1"><div id="mCountLbl" class="lbl"></div><input id="mCount" class="in" type="number" min="1" max="15" value="3" /></div>
       </div>
       <div style="display:flex;justify-content:space-between;font-size:13px;font-weight:800;margin:6px 0">
-        <span>المضاعف: <b id="mMult" style="color:#fcd34d">1.00x</b></span>
-        <span id="mInfo" style="color:var(--mut)">جاهز للبدء</span>
+        <span><span id="mMultLbl"></span> <b id="mMult" style="color:#fcd34d">1.00x</b></span>
+        <span id="mInfo" style="color:var(--mut)"></span>
       </div>
       <div id="mGrid" class="mines-grid"></div>
-      <button id="mStartBtn" class="btn" onclick="minesStart()">💣 ابدأ الجولة</button>
-      <button id="mCashBtn" class="btn btn-ok" style="display:none;margin-top:8px" onclick="minesCashout()">💰 اسحب الربح</button>
+      <button id="mStartBtn" class="btn" onclick="minesStart()"></button>
+      <button id="mCashBtn" class="btn btn-ok" style="display:none;margin-top:8px" onclick="minesCashout()"></button>
     </div>
   </div>
 
-  <!-- 3) حجر ورقة مقص PvP -->
+  <!-- 3) PvP Rock-Paper-Scissors -->
   <div id="sec-pvp" class="sec">
     <div class="card">
-      <div style="font-weight:900;font-size:15px;margin-bottom:8px">⚔️ إنشاء تحدّي جديد (عمولة 5%)</div>
+      <div id="pvpCreateTitle" style="font-weight:900;font-size:15px;margin-bottom:8px"></div>
       <div class="cur-row">
         <button class="cur-btn active" data-c="pyro" onclick="setCur('pyro')">🪙 PYRO</button>
         <button class="cur-btn g" data-c="gram" onclick="setCur('gram')">💎 GRAM</button>
       </div>
-      <div class="lbl">اختر حركتك</div>
+      <div id="pvpMoveLbl" class="lbl"></div>
       <div class="moves">
-        <button class="mv active" data-m="rock" onclick="setMove('rock')">🪨 حجر</button>
-        <button class="mv" data-m="paper" onclick="setMove('paper')">📄 ورقة</button>
-        <button class="mv" data-m="scissors" onclick="setMove('scissors')">✂️ مقص</button>
+        <button id="mvRock" class="mv active" data-m="rock" onclick="setMove('rock')"></button>
+        <button id="mvPaper" class="mv" data-m="paper" onclick="setMove('paper')"></button>
+        <button id="mvScissors" class="mv" data-m="scissors" onclick="setMove('scissors')"></button>
       </div>
       <div class="row">
         <input id="pBet" class="in" type="number" step="any" value="50" />
-        <button class="btn btn-sm" style="height:46px;padding:0 18px" onclick="pvpCreate()">إنشاء غرفة</button>
+        <button id="pvpCreateBtn" class="btn btn-sm" style="height:46px;padding:0 18px" onclick="pvpCreate()"></button>
       </div>
     </div>
     <div class="card">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
-        <b style="font-size:14px">🔥 الغرف المفتوحة</b>
-        <button class="btn btn-out btn-sm" onclick="loadState()">تحديث</button>
+        <b id="pvpOpenTitle" style="font-size:14px"></b>
+        <button id="pvpRefreshBtn" class="btn btn-out btn-sm" onclick="loadState()"></button>
       </div>
       <div id="pvpList"></div>
     </div>
   </div>
 
-  <!-- 4) محفظة GRAM (إيداع / سحب) -->
-  <div id="sec-gram" class="sec">
-    <div class="card">
-      <div style="font-weight:900;font-size:15px;margin-bottom:6px">💎 إيداع GRAM (عملة TON)</div>
-      <div class="lbl">الحد الأدنى للإيداع: 0.1 GRAM — التحقق آلي عبر شبكة TON</div>
-      <div id="ton-connect" style="margin:8px 0"></div>
-      <div class="row">
-        <input id="gdAmt" class="in" type="number" step="0.1" value="1" placeholder="1" />
-        <button class="btn btn-sm" style="height:46px;padding:0 18px" onclick="depositGram()">إيداع</button>
-      </div>
-      <button id="gdCheckBtn" class="btn btn-out btn-sm" style="width:100%;display:none" onclick="checkGramDeposit(true)">🔄 فحص آخر إيداع</button>
-    </div>
-
-    <div class="card">
-      <div style="font-weight:900;font-size:15px;margin-bottom:6px">💸 سحب GRAM</div>
-      <div class="lbl">الحد الأدنى للسحب: 10 GRAM (للمحافظ الموثّقة فقط)</div>
-      <div class="row">
-        <input id="gwAmt" class="in" type="number" step="0.1" placeholder="10" />
-        <button class="btn btn-ok btn-sm" style="height:46px;padding:0 18px" onclick="withdrawGram()">طلب سحب</button>
-      </div>
-    </div>
-
-    <div class="card">
-      <b style="font-size:14px;display:block;margin-bottom:8px">🕒 سجل إيداعات وسحوبات GRAM</b>
-      <div id="gHist"></div>
-    </div>
-  </div>
+  <div id="walletHint" class="hint"></div>
 
   <script>
     const tg = window.Telegram?.WebApp; if (tg) { tg.ready(); tg.expand(); }
     const initData = tg?.initData || "";
-    let cur = "pyro", move = "rock", tc = null, pendingDepId = null;
+    const sl = localStorage.getItem("app_lang");
+    let lang = ["ar","en","ru"].includes(sl) ? sl : "ar";
+
+    let cur = "pyro", move = "rock";
     let rRoundId = null, rTimer = null, rStartTs = 0, rCurrentMult = 1, rBusy = false;
-    let mRoundId = null, mRevealed = [], mMines = [], mActive = false;
+    let mRoundId = null, mRevealed = [], mMines = [], mActive = false, lastMinesCount = 3;
+    let pvpRoomsCache = [];
+
+    const i18n = {
+      ar: {
+        title: "PYRO Arena — الألعاب",
+        btn: "🌐 AR ▾",
+        back: "← التطبيق",
+        tabRocket: "🚀 الصاروخ",
+        tabMines: "💣 الألغام",
+        tabPvp: "✂️ PvP",
+        betLbl: "قيمة الرهان",
+        autoLbl: "سحب تلقائي (اختياري)",
+        autoPh: "مثلاً 2.0",
+        rIdle: "اضبط الرهان واضغط انطلاق",
+        rStart: "🚀 انطلاق",
+        rFlying: "الصاروخ يحلق... اسحب ربحك قبل الانفجار!",
+        rCash: m => `💰 اسحب عند ${m}x`,
+        rCashInit: "💰 اسحب الربح الآن",
+        rWon: (p, c) => `ربحت ${p} (انفجر عند ${c}x)`,
+        rWonToast: p => `🎉 ربحت ${p}!`,
+        rBoom: c => `انفجر الصاروخ عند ${c}x`,
+        rBoomToast: "💥 انفجر الصاروخ!",
+        mCountLbl: "عدد الألغام (1-15)",
+        mMultLbl: "المضاعف:",
+        mReady: "جاهز للبدء",
+        mStart: "💣 ابدأ الجولة",
+        mCashInit: "💰 اسحب الربح",
+        mMinesInfo: n => `ألغام: ${n}`,
+        mHit: "💥 أصبت لغماً!",
+        mHitToast: "💥 حظ أوفر!",
+        mWonInfo: p => `🎉 ربحت ${p}`,
+        mWonToast: p => `🎉 فوز كامل! +${p}`,
+        mCurWin: p => `الربح الحالي: ${p}`,
+        mCashBtn: (p, m) => `💰 اسحب ${p} (${m}x)`,
+        mCashed: p => `✅ سحبت ${p}`,
+        mCashedToast: p => `🎉 مبروك! ربحت ${p}`,
+        pvpTitle: "⚔️ إنشاء تحدّي جديد (عمولة 5%)",
+        pvpMoveLbl: "اختر حركتك",
+        rock: "🪨 حجر",
+        paper: "📄 ورقة",
+        scissors: "✂️ مقص",
+        pvpCreateBtn: "إنشاء غرفة",
+        pvpOpenTitle: "🔥 الغرف المفتوحة",
+        refresh: "تحديث",
+        pvpEmpty: "لا توجد غرف مفتوحة — أنشئ أول تحدٍّ!",
+        pvpCancel: "إلغاء",
+        pvpJoin: "تحدّي",
+        pvpCreated: id => `✅ تم إنشاء الغرفة #${id}`,
+        pvpCanceled: "✅ تم إلغاء الغرفة وإرجاع الرهان",
+        pvpWin: (a, b, p) => `🏆 فزت! (${a} ضد ${b}) +${p}`,
+        pvpDraw: (a, b) => `🤝 تعادل! (${a} ضد ${b}) أُعيد رهانك`,
+        pvpLose: (a, b) => `😔 خسرت (${a} ضد ${b})`,
+        walletHint: "💡 لإيداع أو سحب عملات GRAM، توجّه إلى قسم المحفظة في التطبيق.",
+        err: "حدث خطأ"
+      },
+      en: {
+        title: "PYRO Arena — Games",
+        btn: "🌐 EN ▾",
+        back: "← App",
+        tabRocket: "🚀 Rocket",
+        tabMines: "💣 Mines",
+        tabPvp: "✂️ PvP",
+        betLbl: "Bet Amount",
+        autoLbl: "Auto Cashout (optional)",
+        autoPh: "e.g. 2.0",
+        rIdle: "Set your bet and launch",
+        rStart: "🚀 Launch",
+        rFlying: "Flying... Cash out before it crashes!",
+        rCash: m => `💰 Cash out at ${m}x`,
+        rCashInit: "💰 Cash out now",
+        rWon: (p, c) => `You won ${p} (crashed at ${c}x)`,
+        rWonToast: p => `🎉 You won ${p}!`,
+        rBoom: c => `Crashed at ${c}x`,
+        rBoomToast: "💥 Rocket crashed!",
+        mCountLbl: "Mines (1-15)",
+        mMultLbl: "Multiplier:",
+        mReady: "Ready to play",
+        mStart: "💣 Start Round",
+        mCashInit: "💰 Cash out",
+        mMinesInfo: n => `Mines: ${n}`,
+        mHit: "💥 Hit a mine!",
+        mHitToast: "💥 Better luck next time!",
+        mWonInfo: p => `🎉 Won ${p}`,
+        mWonToast: p => `🎉 Full win! +${p}`,
+        mCurWin: p => `Current payout: ${p}`,
+        mCashBtn: (p, m) => `💰 Cash out ${p} (${m}x)`,
+        mCashed: p => `✅ Cashed out ${p}`,
+        mCashedToast: p => `🎉 Congrats! Won ${p}`,
+        pvpTitle: "⚔️ Create New Challenge (5% fee)",
+        pvpMoveLbl: "Choose your move",
+        rock: "🪨 Rock",
+        paper: "📄 Paper",
+        scissors: "✂️ Scissors",
+        pvpCreateBtn: "Create Room",
+        pvpOpenTitle: "🔥 Open Rooms",
+        refresh: "Refresh",
+        pvpEmpty: "No open rooms — create the first challenge!",
+        pvpCancel: "Cancel",
+        pvpJoin: "Play",
+        pvpCreated: id => `✅ Room #${id} created`,
+        pvpCanceled: "✅ Room canceled & refunded",
+        pvpWin: (a, b, p) => `🏆 You won! (${a} vs ${b}) +${p}`,
+        pvpDraw: (a, b) => `🤝 Draw! (${a} vs ${b}) Bet refunded`,
+        pvpLose: (a, b) => `😔 You lost (${a} vs ${b})`,
+        walletHint: "💡 To deposit or withdraw GRAM, go to the Wallet tab in the app.",
+        err: "An error occurred"
+      },
+      ru: {
+        title: "PYRO Arena — Игры",
+        btn: "🌐 RU ▾",
+        back: "← Назад",
+        tabRocket: "🚀 Ракета",
+        tabMines: "💣 Мины",
+        tabPvp: "✂️ PvP",
+        betLbl: "Ставка",
+        autoLbl: "Автовывод (необяз.)",
+        autoPh: "напр. 2.0",
+        rIdle: "Задайте ставку и стартуйте",
+        rStart: "🚀 Старт",
+        rFlying: "Полёт... Заберите выигрыш до взрыва!",
+        rCash: m => `💰 Забрать на ${m}x`,
+        rCashInit: "💰 Забрать сейчас",
+        rWon: (p, c) => `Выигрыш ${p} (взрыв на ${c}x)`,
+        rWonToast: p => `🎉 Вы выиграли ${p}!`,
+        rBoom: c => `Взрыв на ${c}x`,
+        rBoomToast: "💥 Ракета взорвалась!",
+        mCountLbl: "Мины (1-15)",
+        mMultLbl: "Множитель:",
+        mReady: "Готово к старту",
+        mStart: "💣 Начать раунд",
+        mCashInit: "💰 Забрать",
+        mMinesInfo: n => `Мины: ${n}`,
+        mHit: "💥 Вы подорвались!",
+        mHitToast: "💥 Повезёт в следующий раз!",
+        mWonInfo: p => `🎉 Выигрыш ${p}`,
+        mWonToast: p => `🎉 Полная победа! +${p}`,
+        mCurWin: p => `Текущий приз: ${p}`,
+        mCashBtn: (p, m) => `💰 Забрать ${p} (${m}x)`,
+        mCashed: p => `✅ Забрано ${p}`,
+        mCashedToast: p => `🎉 Поздравляем! +${p}`,
+        pvpTitle: "⚔️ Создать вызов (комиссия 5%)",
+        pvpMoveLbl: "Выберите ход",
+        rock: "🪨 Камень",
+        paper: "📄 Бумага",
+        scissors: "✂️ Ножницы",
+        pvpCreateBtn: "Создать",
+        pvpOpenTitle: "🔥 Открытые комнаты",
+        refresh: "Обновить",
+        pvpEmpty: "Нет комнат — создайте первый вызов!",
+        pvpCancel: "Отмена",
+        pvpJoin: "Играть",
+        pvpCreated: id => `✅ Комната #${id} создана`,
+        pvpCanceled: "✅ Комната отменена, возврат выполнен",
+        pvpWin: (a, b, p) => `🏆 Победа! (${a} против ${b}) +${p}`,
+        pvpDraw: (a, b) => `🤝 Ничья! (${a} против ${b}) Возврат`,
+        pvpLose: (a, b) => `😔 Поражение (${a} против ${b})`,
+        walletHint: "💡 Пополнение и вывод GRAM находятся во вкладке Кошелёк в приложении.",
+        err: "Произошла ошибка"
+      }
+    };
+
+    const tr = (k, ...a) => typeof i18n[lang][k] === "function" ? i18n[lang][k](...a) : i18n[lang][k];
+    function toggleMenu(e){ e.stopPropagation(); document.getElementById("langMenu").classList.toggle("open"); }
+    document.addEventListener("click", () => document.getElementById("langMenu").classList.remove("open"));
+    function setLang(l){ lang = l; localStorage.setItem("app_lang", l); document.getElementById("langMenu").classList.remove("open"); applyLang(); }
+
+    function applyLang(){
+      document.documentElement.lang = lang;
+      document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
+      document.title = tr("title");
+      document.getElementById("langBtn").textContent = tr("btn");
+      document.querySelectorAll(".lang-opt").forEach(o => {
+        const c = o.dataset.lang === lang;
+        o.classList.toggle("active", c);
+        o.querySelector(".chk").textContent = c ? "✓" : "";
+      });
+      const map = [
+        ["backBtn","back"],["tabRocket","tabRocket"],["tabMines","tabMines"],["tabPvp","tabPvp"],
+        ["rBetLbl","betLbl"],["rAutoLbl","autoLbl"],["rStartBtn","rStart"],["rCashBtn","rCashInit"],
+        ["mBetLbl","betLbl"],["mCountLbl","mCountLbl"],["mMultLbl","mMultLbl"],["mStartBtn","mStart"],["mCashBtn","mCashInit"],
+        ["pvpCreateTitle","pvpTitle"],["pvpMoveLbl","pvpMoveLbl"],["mvRock","rock"],["mvPaper","paper"],["mvScissors","scissors"],
+        ["pvpCreateBtn","pvpCreateBtn"],["pvpOpenTitle","pvpOpenTitle"],["pvpRefreshBtn","refresh"],["walletHint","walletHint"]
+      ];
+      map.forEach(([id, k]) => { const el = document.getElementById(id); if (el) el.textContent = tr(k); });
+      document.getElementById("rAuto").placeholder = tr("autoPh");
+      if (!rRoundId) document.getElementById("rStatus").textContent = tr("rIdle");
+      if (!mActive) document.getElementById("mInfo").textContent = tr("mReady");
+      else document.getElementById("mInfo").textContent = tr("mMinesInfo", lastMinesCount);
+      renderPvpRooms();
+    }
 
     const esc = s => String(s || "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;");
     const fmtG = v => Number(v || 0).toLocaleString("en-US", { maximumFractionDigits: 4 });
@@ -176,7 +354,7 @@
     async function api(u, o={}){
       const r = await fetch(u, { ...o, headers: { "Content-Type":"application/json", "x-telegram-init-data": initData, ...(o.headers||{}) }});
       const d = await r.json().catch(()=>({}));
-      if (!r.ok) throw new Error(d.error || "حدث خطأ");
+      if (!r.ok) throw new Error(d.error || tr("err"));
       return d;
     }
     function setBals(p, g){
@@ -200,11 +378,10 @@
       document.querySelectorAll(".tab").forEach(t => t.classList.remove("active"));
       document.getElementById("sec-" + id).classList.add("active");
       btn.classList.add("active");
-      if (id === "gram") loadGramHist();
       if (id === "pvp") loadState();
     }
 
-    // === الصاروخ ===
+    // === Rocket ===
     async function rocketStart(){
       if (rRoundId) return;
       const amt = Number(document.getElementById("rBet").value);
@@ -214,7 +391,7 @@
         rRoundId = d.roundId; rStartTs = Date.now(); rCurrentMult = 1;
         document.getElementById("rIco").textContent = "🚀";
         document.getElementById("rMult").className = "r-mult";
-        document.getElementById("rStatus").textContent = "الصاروخ يحلق... اسحب ربحك قبل الانفجار!";
+        document.getElementById("rStatus").textContent = tr("rFlying");
         document.getElementById("rStartBtn").style.display = "none";
         document.getElementById("rCashBtn").style.display = "block";
         const auto = Number(document.getElementById("rAuto").value || 0);
@@ -222,7 +399,7 @@
           const sec = (Date.now() - rStartTs) / 1000;
           rCurrentMult = Math.min(100, +(1 + Math.pow(sec * 0.42, 1.45)).toFixed(2));
           document.getElementById("rMult").textContent = rCurrentMult.toFixed(2) + "x";
-          document.getElementById("rCashBtn").textContent = `💰 اسحب عند ${rCurrentMult.toFixed(2)}x`;
+          document.getElementById("rCashBtn").textContent = tr("rCash", rCurrentMult.toFixed(2));
           if (auto >= 1.05 && rCurrentMult >= auto && !rBusy) {
             rCurrentMult = auto;
             rocketCashout();
@@ -243,14 +420,14 @@
           document.getElementById("rIco").textContent = "🎉";
           rm.className = "r-mult win";
           rm.textContent = r.cashoutMult.toFixed(2) + "x";
-          document.getElementById("rStatus").textContent = `ربحت ${r.payout} (انفجر عند ${r.crashPoint}x)`;
-          toast(`🎉 ربحت ${r.payout}!`);
+          document.getElementById("rStatus").textContent = tr("rWon", r.payout, r.crashPoint);
+          toast(tr("rWonToast", r.payout));
         } else {
           document.getElementById("rIco").textContent = "💥";
           rm.className = "r-mult boom";
           rm.textContent = r.crashPoint.toFixed(2) + "x";
-          document.getElementById("rStatus").textContent = `انفجر الصاروخ عند ${r.crashPoint}x`;
-          toast("💥 انفجر الصاروخ!", "error");
+          document.getElementById("rStatus").textContent = tr("rBoom", r.crashPoint);
+          toast(tr("rBoomToast"), "error");
         }
       } catch(e){ toast(e.message, "error"); }
       finally {
@@ -260,7 +437,7 @@
       }
     }
 
-    // === الألغام ===
+    // === Mines ===
     function renderMinesGrid(){
       const g = document.getElementById("mGrid");
       g.innerHTML = Array.from({length:25}, (_, i) => {
@@ -276,9 +453,9 @@
       try {
         const d = await api("/api/games/mines/start", { method:"POST", body: JSON.stringify({ currency: cur, amount: amt, minesCount }) });
         setBals(d.pyroBalance, d.gramBalance);
-        mRoundId = d.roundId; mRevealed = []; mMines = []; mActive = true;
+        mRoundId = d.roundId; mRevealed = []; mMines = []; mActive = true; lastMinesCount = minesCount;
         document.getElementById("mMult").textContent = "1.00x";
-        document.getElementById("mInfo").textContent = `ألغام: ${minesCount}`;
+        document.getElementById("mInfo").textContent = tr("mMinesInfo", minesCount);
         document.getElementById("mStartBtn").style.display = "none";
         document.getElementById("mCashBtn").style.display = "block";
         document.getElementById("mCashBtn").disabled = true;
@@ -293,23 +470,23 @@
         if (r.hitMine) {
           mActive = false; mMines = r.mines || [i];
           setBals(r.pyroBalance, r.gramBalance);
-          document.getElementById("mInfo").textContent = "💥 أصبت لغماً!";
+          document.getElementById("mInfo").textContent = tr("mHit");
           document.getElementById("mStartBtn").style.display = "block";
           document.getElementById("mCashBtn").style.display = "none";
-          toast("💥 حظ أوفر!", "error");
+          toast(tr("mHitToast"), "error");
         } else if (r.status === "won") {
           mActive = false; mMines = r.mines || [];
           setBals(r.pyroBalance, r.gramBalance);
           document.getElementById("mMult").textContent = r.multiplier + "x";
-          document.getElementById("mInfo").textContent = `🎉 ربحت ${r.payout}`;
+          document.getElementById("mInfo").textContent = tr("mWonInfo", r.payout);
           document.getElementById("mStartBtn").style.display = "block";
           document.getElementById("mCashBtn").style.display = "none";
-          toast(`🎉 فوز كامل! +${r.payout}`);
+          toast(tr("mWonToast", r.payout));
         } else {
           document.getElementById("mMult").textContent = r.multiplier + "x";
-          document.getElementById("mInfo").textContent = `الربح الحالي: ${r.potentialPayout}`;
+          document.getElementById("mInfo").textContent = tr("mCurWin", r.potentialPayout);
           document.getElementById("mCashBtn").disabled = false;
-          document.getElementById("mCashBtn").textContent = `💰 اسحب ${r.potentialPayout} (${r.multiplier}x)`;
+          document.getElementById("mCashBtn").textContent = tr("mCashBtn", r.potentialPayout, r.multiplier);
         }
         renderMinesGrid();
       } catch(e){ toast(e.message, "error"); }
@@ -320,21 +497,32 @@
         const r = await api("/api/games/mines/cashout", { method:"POST", body: JSON.stringify({ roundId: mRoundId }) });
         mActive = false; mMines = r.mines || [];
         setBals(r.pyroBalance, r.gramBalance);
-        document.getElementById("mInfo").textContent = `✅ سحبت ${r.payout}`;
+        document.getElementById("mInfo").textContent = tr("mCashed", r.payout);
         document.getElementById("mStartBtn").style.display = "block";
         document.getElementById("mCashBtn").style.display = "none";
-        toast(`🎉 مبروك! ربحت ${r.payout}`);
+        toast(tr("mCashedToast", r.payout));
         renderMinesGrid();
       } catch(e){ toast(e.message, "error"); }
     }
 
     // === PvP ===
+    function renderPvpRooms(){
+      const pl = document.getElementById("pvpList");
+      if (!pvpRoomsCache.length) {
+        pl.innerHTML = `<div style="text-align:center;color:var(--mut);font-size:13px;padding:10px">${tr("pvpEmpty")}</div>`;
+        return;
+      }
+      pl.innerHTML = pvpRoomsCache.map(r => {
+        const sym = r.currency === "gram" ? "GRAM" : "PYRO";
+        return `<div class="item"><div><b>${esc(r.creatorName)}</b><div style="font-size:12px;color:#fcd34d;direction:ltr;text-align:start">${r.bet} ${sym}</div></div>${r.isMine ? `<button class="btn btn-out btn-sm" onclick="pvpCancel(${r.id})">${tr("pvpCancel")}</button>` : `<button class="btn btn-sm" onclick="pvpJoin(${r.id})">${tr("pvpJoin")}</button>`}</div>`;
+      }).join("");
+    }
     async function pvpCreate(){
       const amt = Number(document.getElementById("pBet").value);
       try {
         const d = await api("/api/games/pvp/create", { method:"POST", body: JSON.stringify({ currency: cur, amount: amt, move }) });
         setBals(d.pyroBalance, d.gramBalance);
-        toast(`✅ تم إنشاء الغرفة #${d.roomId}`);
+        toast(tr("pvpCreated", d.roomId));
         loadState();
       } catch(e){ toast(e.message, "error"); }
     }
@@ -342,7 +530,7 @@
       try {
         const d = await api("/api/games/pvp/cancel", { method:"POST", body: JSON.stringify({ roomId: id }) });
         setBals(d.pyroBalance, d.gramBalance);
-        toast("✅ تم إلغاء الغرفة وإرجاع الرهان");
+        toast(tr("pvpCanceled"));
         loadState();
       } catch(e){ toast(e.message, "error"); }
     }
@@ -351,65 +539,11 @@
         const d = await api("/api/games/pvp/join", { method:"POST", body: JSON.stringify({ roomId: id, move }) });
         setBals(d.pyroBalance, d.gramBalance);
         const ico = m => m === "rock" ? "🪨" : m === "paper" ? "📄" : "✂️";
-        if (d.result === "win") toast(`🏆 فزت! (${ico(d.yourMove)} ضد ${ico(d.opponentMove)}) +${d.payout}`);
-        else if (d.result === "draw") toast(`🤝 تعادل! (${ico(d.yourMove)} ضد ${ico(d.opponentMove)}) أُعيد رهانك`);
-        else toast(`😔 خسرت (${ico(d.yourMove)} ضد ${ico(d.opponentMove)})`, "error");
+        if (d.result === "win") toast(tr("pvpWin", ico(d.yourMove), ico(d.opponentMove), d.payout));
+        else if (d.result === "draw") toast(tr("pvpDraw", ico(d.yourMove), ico(d.opponentMove)));
+        else toast(tr("pvpLose", ico(d.yourMove), ico(d.opponentMove)), "error");
         loadState();
       } catch(e){ toast(e.message, "error"); }
-    }
-
-    // === GRAM ===
-    async function depositGram(){
-      if (!tc?.wallet?.account?.address) { toast("⚠️ اربط محفظة TON أولاً", "error"); return; }
-      const amt = Number(document.getElementById("gdAmt").value);
-      try {
-        const d = await api("/api/gram/deposit/start", { method:"POST", body: JSON.stringify({ amount: amt }) });
-        pendingDepId = d.depositId;
-        document.getElementById("gdCheckBtn").style.display = "block";
-        await tc.sendTransaction({ validUntil: Math.floor(Date.now()/1000)+300, messages: [{ address: d.receiver, amount: d.amount, payload: d.payload }] });
-        toast("⏳ جاري تأكيد الإيداع على شبكة TON...");
-        for (let i=0; i<8; i++) {
-          await new Promise(r => setTimeout(r, 4500));
-          if (await checkGramDeposit(false)) return;
-        }
-        toast("لم يصل التأكيد بعد، اضغط فحص بعد لحظات", "error");
-      } catch(e){ toast(e.message, "error"); }
-    }
-    async function checkGramDeposit(manual){
-      try {
-        const r = await api("/api/gram/deposit/check", { method:"POST", body: JSON.stringify({ depositId: pendingDepId }) });
-        if (r.paid) {
-          pendingDepId = null;
-          document.getElementById("gdCheckBtn").style.display = "none";
-          setBals(undefined, r.gramBalance);
-          toast(`🎉 تم إضافة +${r.amountGram} GRAM!`);
-          loadGramHist();
-          return true;
-        }
-        if (manual) toast("لم يُؤكد الإيداع بعد، انتظر ثوانٍ", "error");
-      } catch(e){ if (manual) toast(e.message, "error"); }
-      return false;
-    }
-    async function withdrawGram(){
-      const amt = Number(document.getElementById("gwAmt").value);
-      try {
-        const r = await api("/api/gram/withdraw", { method:"POST", body: JSON.stringify({ amount: amt }) });
-        setBals(undefined, r.gramBalance);
-        document.getElementById("gwAmt").value = "";
-        toast(`✅ تم إرسال طلب سحب ${r.amountGram} GRAM`);
-        loadGramHist();
-      } catch(e){ toast(e.message, "error"); }
-    }
-    async function loadGramHist(){
-      try {
-        const h = await api("/api/gram/history");
-        const box = document.getElementById("gHist");
-        const rows = [
-          ...h.deposits.map(d => `<div class="item"><div><b>إيداع +${d.amountGram} GRAM</b><div style="font-size:11px;color:var(--mut)">${esc(d.memo)}</div></div><span>${d.status === "paid" ? "✅ مؤكد" : "⏳ معلّق"}</span></div>`),
-          ...h.withdrawals.map(w => `<div class="item"><div><b>سحب -${w.amountGram} GRAM</b></div><span>${w.status === "paid" ? "✅ مدفوع" : w.status === "rejected" ? "❌ مرفوض" : "⏳ مراجعة"}</span></div>`),
-        ];
-        box.innerHTML = rows.length ? rows.join("") : `<div style="text-align:center;color:var(--mut);font-size:13px">لا توجد عمليات بعد</div>`;
-      } catch {}
     }
 
     async function loadState(){
@@ -424,19 +558,12 @@
           document.getElementById("mCashBtn").disabled = mRevealed.length < 1;
         }
         renderMinesGrid();
-        const pl = document.getElementById("pvpList");
-        if (!s.pvpRooms.length) {
-          pl.innerHTML = `<div style="text-align:center;color:var(--mut);font-size:13px;padding:10px">لا توجد غرف مفتوحة — أنشئ أول تحدٍّ!</div>`;
-        } else {
-          pl.innerHTML = s.pvpRooms.map(r => {
-            const sym = r.currency === "gram" ? "GRAM" : "PYRO";
-            return `<div class="item"><div><b>${esc(r.creatorName)}</b><div style="font-size:12px;color:#fcd34d">${r.bet} ${sym}</div></div>${r.isMine ? `<button class="btn btn-out btn-sm" onclick="pvpCancel(${r.id})">إلغاء</button>` : `<button class="btn btn-sm" onclick="pvpJoin(${r.id})">تحدّي</button>`}</div>`;
-          }).join("");
-        }
+        pvpRoomsCache = s.pvpRooms || [];
+        renderPvpRooms();
       } catch(e){ toast(e.message, "error"); }
     }
 
-    try { tc = new TON_CONNECT_UI.TonConnectUI({ manifestUrl: location.origin + "/tonconnect-manifest.json", buttonRootId: "ton-connect" }); } catch {}
+    applyLang();
     loadState();
   </script>
 </body>
