@@ -187,6 +187,56 @@ function isValidRpsMove(m: any): m is "rock" | "paper" | "scissors" {
   return m === "rock" || m === "paper" || m === "scissors";
 }
 
+// === جلب أيقونات القنوات والبوتات العامة تلقائياً مع Cache ===
+const taskIconCache = new Map<string, { img: string | null; exp: number }>();
+const TASK_ICON_OK_TTL = 6 * 60 * 60 * 1000;
+const TASK_ICON_MISS_TTL = 30 * 60 * 1000;
+
+function extractTgUsername(rawUrl?: string | null): string | null {
+  const s = String(rawUrl || "").trim();
+  if (!s) return null;
+  const m = s.match(/t\.me\/([A-Za-z0-9_]{3,32})(?:[/?#]|$)/i);
+  if (!m || !m[1]) return null;
+  const u = m[1];
+  if (["joinchat", "addlist", "share", "proxy", "socks", "iv", "s", "c"].includes(u.toLowerCase())) return null;
+  return u;
+}
+
+async function resolveTelegramAvatarUrl(username: string): Promise<string | null> {
+  const key = username.toLowerCase();
+  const now = Date.now();
+  const cached = taskIconCache.get(key);
+  if (cached && cached.exp > now) return cached.img;
+
+  let img: string | null = null;
+  try {
+    const r = await fetch(`https://t.me/${encodeURIComponent(username)}`, {
+      signal: AbortSignal.timeout(3500),
+      headers: { "User-Agent": "Mozilla/5.0" },
+    });
+    if (r.ok) {
+      const html = await r.text();
+      const m =
+        html.match(/<meta\s+property=["']og:image["']\s+content=["']([^"']+)["']/i) ||
+        html.match(/<meta\s+content=["']([^"']+)["']\s+property=["']og:image["']/i);
+      if (m && m[1]) {
+        const candidate = m[1].trim();
+        if (
+          /^https:\/\//i.test(candidate) &&
+          !candidate.includes("telegram.org/img/t_logo") &&
+          !candidate.includes("t_logo_2x")
+        ) {
+          img = candidate;
+        }
+      }
+    }
+  } catch {}
+
+  if (taskIconCache.size > 500) taskIconCache.clear();
+  taskIconCache.set(key, { img, exp: now + (img ? TASK_ICON_OK_TTL : TASK_ICON_MISS_TTL) });
+  return img;
+}
+
 const LEVELS = [
   { level: 1, min: 0, mult: 1 },
   { level: 2, min: 100, mult: 1.25 },
@@ -282,6 +332,7 @@ async function ensureExtraSchema() {
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_2x_day TEXT");
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS ref_free_bonus_paid INTEGER NOT NULL DEFAULT 0");
   await execute("ALTER TABLE users ADD COLUMN IF NOT EXISTS gram_balance_nano BIGINT NOT NULL DEFAULT 0");
+  await execute("ALTER TABLE tasks ADD COLUMN IF NOT EXISTS icon_url TEXT");
   await execute(`CREATE TABLE IF NOT EXISTS withdrawals (
     id SERIAL PRIMARY KEY,
     telegram_id BIGINT NOT NULL,
@@ -608,6 +659,16 @@ export function createServer() {
   const app = express();
   app.use(express.json());
   app.use(express.static(path.join(process.cwd(), "public")));
+
+  // مسار عام لجلب صور القنوات والبوتات بدون كشف التوكن
+  app.get("/task-icon", wrap(async (req, res) => {
+    const raw = String(req.query.u || "").trim().replace(/^@/, "");
+    if (!/^[A-Za-z0-9_]{3,32}$/.test(raw)) return res.status(400).end();
+    const imgUrl = await resolveTelegramAvatarUrl(raw);
+    if (!imgUrl) return res.status(404).end();
+    res.setHeader("Cache-Control", "public, max-age=21600");
+    return res.redirect(302, imgUrl);
+  }));
 
   app.use("/api", wrap(async (req, res, next) => {
     const initData = req.header("x-telegram-init-data") || "";
@@ -2215,11 +2276,21 @@ export function createServer() {
     ]);
     const doneSet = new Set(doneRows.map((r) => r.task_id));
     res.json({
-      tasks: tasks.map((t) => ({
-        ...t,
-        url: t.id === "join_channel" && config.channelUsername && !t.url ? `https://t.me/${config.channelUsername.replace(/^@/, "")}` : t.url,
-        completed: doneSet.has(t.id),
-      })),
+      tasks: tasks.map((t) => {
+        const finalUrl = t.id === "join_channel" && config.channelUsername && !t.url
+          ? `https://t.me/${config.channelUsername.replace(/^@/, "")}`
+          : t.url;
+        const uname = extractTgUsername(finalUrl) || (t.id === "join_channel" && config.channelUsername ? config.channelUsername.replace(/^@/, "") : null);
+        const iconUrl = (t.icon_url && String(t.icon_url).trim())
+          ? String(t.icon_url).trim()
+          : (uname ? `/task-icon?u=${encodeURIComponent(uname)}` : null);
+        return {
+          ...t,
+          url: finalUrl,
+          iconUrl,
+          completed: doneSet.has(t.id),
+        };
+      }),
     });
   }));
 
