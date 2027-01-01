@@ -88,6 +88,7 @@ async function runRestoreFromFile(ctx: any, fileId: string, onPromoChanged?: () 
     ALTER TABLE users ADD COLUMN IF NOT EXISTS checkin_2x_day TEXT;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS ref_free_bonus_paid INTEGER NOT NULL DEFAULT 0;
     ALTER TABLE users ADD COLUMN IF NOT EXISTS gram_balance_nano BIGINT NOT NULL DEFAULT 0;
+    ALTER TABLE tasks ADD COLUMN IF NOT EXISTS icon_url TEXT;
     CREATE TABLE IF NOT EXISTS withdrawals (
       id SERIAL PRIMARY KEY,
       telegram_id BIGINT NOT NULL,
@@ -253,7 +254,7 @@ async function runRestoreFromFile(ctx: any, fileId: string, onPromoChanged?: () 
     counts.tasks = await batchInsert(
       client,
       "tasks",
-      ["id", "title", "description", "reward", "type", "url", "verify_telegram"],
+      ["id", "title", "description", "reward", "type", "url", "verify_telegram", "icon_url"],
       (d.tasks || []).map((t) => [
         t.id,
         t.title,
@@ -262,6 +263,7 @@ async function runRestoreFromFile(ctx: any, fileId: string, onPromoChanged?: () 
         t.type ?? "once",
         t.url ?? "",
         Number(t.verify_telegram ?? 0),
+        t.icon_url ?? null,
       ]),
       "ON CONFLICT (id) DO NOTHING"
     );
@@ -643,7 +645,22 @@ export function createBot(onPromoChanged?: () => void) {
   bot.command("gameprofit", async (ctx) => {
     if (!isAdmin(ctx.from?.id)) return ctx.reply("⛔ هذا الأمر مخصص للمشرف فقط.");
     const r = await getGameFinanceReport();
-    const gameLabel = (g: string) => (g === "rocket" ? "🚀 الصاروخ" : g === "mines" ? "💣 الألغام" : "✂️ حجر ورقة مقص");
+    const gameLabel = (g: string) => {
+      switch (g) {
+        case "rocket":
+          return "🚀 الصاروخ";
+        case "mines":
+          return "💣 الألغام";
+        case "coinflip":
+          return "🪙 رمي العملة";
+        case "plinko":
+          return "🎱 بلينكو";
+        case "rps":
+          return "✂️ حجر ورقة مقص";
+        default:
+          return `🎮 ${escapeHtml(g)}`;
+      }
+    };
 
     let breakdownTxt = "لا توجد جولات مكتملة بعد.";
     if (r.breakdown.length > 0) {
